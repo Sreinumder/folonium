@@ -76,7 +76,8 @@ Uninstalling:
   - Relax the pinch while pointing at another desktop to zoom back into that
     desktop and keep the selected window.
   - Release to focus the selected window and move the pointer onto it. No
-    quick-switch mode and no persistent overview state.
+    quick-switch mode and no persistent overview state. A single-window session
+    has nothing to choose, so the gesture does nothing.
   - Small windows get extra selection gravity, so they are easier to acquire
     and resist being handed over to a larger neighbour.
   - Desktop numbers and window title/icon bands are shown by default and can be

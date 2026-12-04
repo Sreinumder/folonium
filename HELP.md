@@ -176,7 +176,12 @@ One pinch gesture does everything:
 
 There is no quick-switch mode, no arrow chips and no persistent overview state:
 the gesture is over when the fingers are lifted. Only the current gesture
-matters.
+matters. If there is only one window in total, the gesture does nothing,
+because there is nothing to choose.
+
+If kitty's quick-access panel is running, the overview temporarily lowers it to
+the bottom layer while open and restores its overlay layer on exit, so it does
+not sit on top of the overview.
 
 Outside the overview, a **three-finger pinch out** toggles monocle for the
 window under the cursor.

@@ -13,6 +13,9 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDir>
+#include <QFileInfo>
+#include <QProcess>
 #include <QTimer>
 #include <QUuid>
 #include <QVariantAnimation>
@@ -55,6 +58,42 @@ bool nearlySameRect(const QRectF &a, const QRectF &b)
 {
     return std::abs(a.x() - b.x()) < 4 && std::abs(a.y() - b.y()) < 4 &&
         std::abs(a.width() - b.width()) < 4 && std::abs(a.height() - b.height()) < 4;
+}
+
+
+// kitty's quick-access terminal is a wlr-layer-shell overlay, so KWin renders
+// it above the overview. Lower it to the bottom layer while the overview is
+// open and put it back afterwards; this does not change whether it is shown or
+// hidden, only which layer it is on.
+QString kittyPanelSocket()
+{
+    const QDir dir(QStringLiteral("/tmp"));
+    const QStringList names = dir.entryList({QStringLiteral("kitty-quick-access.sock*")},
+                                            QDir::Files | QDir::System, QDir::Time);
+    for (const QString &name : names) {
+        const QString path = dir.filePath(name);
+        if (QFileInfo::exists(path)) {
+            return path;
+        }
+    }
+    return QString();
+}
+
+void setKittyPanelLayer(const QString &layer)
+{
+    const QString socket = kittyPanelSocket();
+    if (socket.isEmpty()) {
+        return;
+    }
+    QProcess::startDetached(QStringLiteral("kitten"), {
+        QStringLiteral("@"),
+        QStringLiteral("--to"),
+        QStringLiteral("unix:") + socket,
+        QStringLiteral("resize-os-window"),
+        QStringLiteral("--action=os-panel"),
+        QStringLiteral("--incremental"),
+        QStringLiteral("layer=") + layer,
+    });
 }
 
 // Monocle keeps every window at the same full-screen geometry. For the
@@ -140,12 +179,14 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
             Q_EMIT progressChanged();
             Q_EMIT zoomChanged();
             setRunning(false);
+            setKittyPanelLayer(QStringLiteral("overlay"));
         }
     });
 }
 
 FoloniumOverviewEffect::~FoloniumOverviewEffect()
 {
+    setKittyPanelLayer(QStringLiteral("overlay"));
     input()->uninstallInputEventSpy(this);
 }
 
@@ -198,6 +239,7 @@ void FoloniumOverviewEffect::pinchGestureBegin(PointerPinchGestureBeginEvent *ev
     }
     m_gesture = true;
     m_monocleGesture = false;
+    m_gestureBlocked = false;
     m_velocity = QPointF();
     if (m_open) {
         startProgress(1.0);
@@ -206,7 +248,7 @@ void FoloniumOverviewEffect::pinchGestureBegin(PointerPinchGestureBeginEvent *ev
 
 void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *event)
 {
-    if (!m_gesture || m_monocleGesture) {
+    if (!m_gesture || m_monocleGesture || m_gestureBlocked) {
         return;
     }
 
@@ -287,9 +329,17 @@ void FoloniumOverviewEffect::startOverview()
         rebuildLayout();
     }
 
-    if (m_rects.isEmpty()) {
+    // One window in total is not worth an overview. A desktop with one window
+    // only jumps to level 2 when there is at least one other window elsewhere.
+    if (m_rects.size() <= 1) {
+        m_gestureBlocked = true;
         m_level = 0;
         Q_EMIT levelChanged();
+        m_layout.clear();
+        m_fromLayout.clear();
+        m_desktopCells.clear();
+        m_rects.clear();
+        Q_EMIT layoutChanged();
         return;
     }
 
@@ -314,6 +364,7 @@ void FoloniumOverviewEffect::startOverview()
     if (effects->activeFullScreenEffect() && effects->activeFullScreenEffect() != this) {
         effects->setActiveFullScreenEffect(nullptr);
     }
+    setKittyPanelLayer(QStringLiteral("bottom"));
     m_open = true;
     setState(State::Overview);
     setRunning(true);
@@ -322,6 +373,7 @@ void FoloniumOverviewEffect::startOverview()
         setState(State::Normal);
         m_level = 0;
         Q_EMIT levelChanged();
+        setKittyPanelLayer(QStringLiteral("overlay"));
         return;
     }
     startProgress(1.0);
@@ -450,6 +502,7 @@ void FoloniumOverviewEffect::animationFinished()
         m_commitOnClose = false;
         setState(State::Normal);
         setRunning(false);
+        setKittyPanelLayer(QStringLiteral("overlay"));
         m_level = 0;
         Q_EMIT levelChanged();
         m_layout.clear();

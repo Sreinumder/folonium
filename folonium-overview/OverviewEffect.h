@@ -104,6 +104,7 @@ private:
     bool m_gesture = false;
     bool m_open = false;
     bool m_monocleGesture = false;
+    bool m_gestureBlocked = false;
     bool m_commitOnClose = false;
     bool m_showDesktopNumbers = true;
     bool m_showWindowTitles = true;
