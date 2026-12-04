@@ -93,14 +93,12 @@ bool BorderEffect::shouldPaint(KWin::EffectWindow *window) const
     if (window->isFullScreen() || window->isNotification() || window->isOnScreenDisplay()) {
         return false;
     }
-    // The tiling script sets noBorder for monocle windows (and for the border
-    // modes that want no decoration). A maximized window in monocle is also
-    // typically noBorder, but skip it explicitly for safety.
+    // The tiling script owns this decision: noBorder is set for monocle and
+    // fullscreen windows, and for the border modes that hide the decoration.
+    // Everything else gets the accent outline, including a maximized window
+    // on a non-monocle desktop.
     const KWin::Window *kwinWindow = window->window();
     if (!kwinWindow || kwinWindow->noBorder()) {
-        return false;
-    }
-    if (kwinWindow->maximizeMode() == KWin::MaximizeFull) {
         return false;
     }
     return true;
