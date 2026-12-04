@@ -34,6 +34,16 @@ Item {
     readonly property bool animateLayout: root.p > 0.99
     readonly property color accent: Kirigami.Theme.highlightColor
 
+    function quickLabel(direction) {
+        const info = effect.quickNeighbours[direction];
+        if (info === undefined) {
+            return "";
+        }
+        const prefix = direction === "up" ? "↑ " : direction === "down" ? "↓ " : direction === "left" ? "← " : "→ ";
+        const desktop = info.desktop > 0 ? "  ·  D" + info.desktop : "";
+        return prefix + info.title + desktop;
+    }
+
     // Wallpaper and a dark wash for the single-desktop view. In the all-desktop
     // view each desktop cell draws its own wallpaper instead.
     Item {
@@ -131,6 +141,8 @@ Item {
             readonly property string id: String(window.internalId)
             readonly property var lr: effect.layout[id]
             readonly property bool selected: effect.selectedId === id
+            readonly property int windowDesktop: (window.desktops && window.desktops.length > 0 && window.desktops[0])
+                ? window.desktops[0].x11DesktopNumber : 0
             readonly property real lx: (lr !== undefined && lr.length >= 4) ? lr[0] : 0
             readonly property real ly: (lr !== undefined && lr.length >= 4) ? lr[1] : 0
             readonly property real lw: (lr !== undefined && lr.length >= 4) ? lr[2] : 0
@@ -238,7 +250,9 @@ Item {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.max(1, parent.width - 22)
-                        text: tile.window.caption
+                        text: root.quick && tile.windowDesktop > 0
+                            ? tile.window.caption + "  ·  D" + tile.windowDesktop
+                            : tile.window.caption
                         color: "white"
                         font.pixelSize: 12
                         elide: Text.ElideRight
@@ -262,6 +276,61 @@ Item {
         font.pixelSize: 14
         style: Text.Outline
         styleColor: Qt.rgba(0, 0, 0, 0.5)
+    }
+
+    // Directional intent: the quick card stays single-window, but these chips
+    // say exactly which window a swipe in each direction will select.
+    Item {
+        anchors.fill: parent
+        visible: root.quick
+        opacity: root.p
+
+        component QuickHint: Rectangle {
+            id: hint
+            property string text: ""
+            visible: text !== ""
+            width: Math.min(root.screenW * 0.34, label.implicitWidth + 18)
+            height: 28
+            radius: 7
+            color: Qt.rgba(0, 0, 0, 0.68)
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.18)
+
+            Text {
+                id: label
+                anchors.centerIn: parent
+                width: Math.max(1, hint.width - 18)
+                text: hint.text
+                color: "white"
+                font.pixelSize: 12
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
+            }
+        }
+
+        QuickHint {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 52
+            text: root.quickLabel("up")
+        }
+        QuickHint {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 34
+            text: root.quickLabel("down")
+        }
+        QuickHint {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: 24
+            text: root.quickLabel("left")
+        }
+        QuickHint {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: 24
+            text: root.quickLabel("right")
+        }
     }
 
     // This overview is gesture-only.

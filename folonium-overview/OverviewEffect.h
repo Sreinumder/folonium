@@ -29,6 +29,7 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(QVariantMap layout READ layout NOTIFY layoutChanged)
     Q_PROPERTY(QVariantMap desktopCells READ desktopCells NOTIFY layoutChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
+    Q_PROPERTY(QVariantMap quickNeighbours READ quickNeighbours NOTIFY selectedChanged)
     Q_PROPERTY(bool quickSwitch READ quickSwitch NOTIFY quickSwitchChanged)
 
 public:
@@ -48,6 +49,7 @@ public:
     QVariantMap desktopCells() const { return m_desktopCells; }
     QString selectedId() const { return m_selectedId; }
     bool quickSwitch() const { return m_quickSwitch; }
+    QVariantMap quickNeighbours() const { return m_quickNeighbours; }
 
     void pinchGestureBegin(PointerPinchGestureBeginEvent *event) override;
     void pinchGestureUpdate(PointerPinchGestureUpdateEvent *event) override;
@@ -73,7 +75,8 @@ private:
     void setSelected(const QString &id);
     void enterQuickSwitch();
     void quickStep(int dx, int dy);
-    void rebuildQuickOrder();
+    QString neighbourId(int dx, int dy) const;
+    void refreshQuickNeighbours();
     void toggleMonocleUnderCursor();
     void warpToWindow(EffectWindow *window);
     bool eligible(EffectWindow *window) const;
@@ -92,8 +95,7 @@ private:
     QVariantMap m_desktopCells;
     QHash<QString, QRectF> m_rects;
     QString m_selectedId;
-    QList<QString> m_quickOrder;
-    int m_quickIndex = 0;
+    QVariantMap m_quickNeighbours;
     QVariantAnimation *m_animation = nullptr;
 };
 

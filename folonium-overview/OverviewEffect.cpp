@@ -243,6 +243,7 @@ void FoloniumOverviewEffect::startOverview()
         return;
     }
     m_quickSwitch = false;
+    m_quickNeighbours.clear();
     Q_EMIT quickSwitchChanged();
     m_level = 1;
     Q_EMIT levelChanged();
@@ -332,8 +333,7 @@ void FoloniumOverviewEffect::animationFinished()
         }
         m_commitOnClose = false;
         m_quickSwitch = false;
-        m_quickOrder.clear();
-        m_quickIndex = 0;
+        m_quickNeighbours.clear();
         Q_EMIT quickSwitchChanged();
         setRunning(false);
         m_level = 0;
@@ -524,19 +524,27 @@ void FoloniumOverviewEffect::rebuildLayout()
 
 void FoloniumOverviewEffect::selectNeighbour(int dx, int dy)
 {
+    const QString best = neighbourId(dx, dy);
+    if (!best.isEmpty()) {
+        setSelected(best);
+    }
+}
+
+QString FoloniumOverviewEffect::neighbourId(int dx, int dy) const
+{
     if (m_rects.isEmpty()) {
-        return;
+        return QString();
     }
-    if (!m_rects.contains(m_selectedId)) {
+    QString from = m_selectedId;
+    if (!m_rects.contains(from)) {
         const QString active = effects->activeWindow() ? effects->activeWindow()->internalId().toString() : QString();
-        m_selectedId = m_rects.contains(active) ? active : m_rects.constBegin().key();
-        Q_EMIT selectedChanged();
+        from = m_rects.contains(active) ? active : m_rects.constBegin().key();
     }
-    const QPointF current = m_rects.value(m_selectedId).center();
+    const QPointF current = m_rects.value(from).center();
     QString best;
     qreal bestScore = std::numeric_limits<qreal>::max();
     for (auto it = m_rects.cbegin(); it != m_rects.cend(); ++it) {
-        if (it.key() == m_selectedId) {
+        if (it.key() == from) {
             continue;
         }
         const QPointF centre = it.value().center();
@@ -555,33 +563,37 @@ void FoloniumOverviewEffect::selectNeighbour(int dx, int dy)
             best = it.key();
         }
     }
-    if (!best.isEmpty()) {
-        setSelected(best);
-    }
+    return best;
 }
 
-void FoloniumOverviewEffect::rebuildQuickOrder()
+void FoloniumOverviewEffect::refreshQuickNeighbours()
 {
-    const QList<VirtualDesktop *> desktops = effects->desktops();
-    QHash<int, QList<EffectWindow *>> byDesktopIndex;
-    for (EffectWindow *window : effects->stackingOrder()) {
-        if (!eligible(window)) {
-            continue;
-        }
-        VirtualDesktop *desktop = desktopFor(window, desktops);
-        if (!desktop) {
-            continue;
-        }
-        byDesktopIndex[desktops.indexOf(desktop)].append(window);
+    m_quickNeighbours.clear();
+    if (!m_quickSwitch) {
+        return;
     }
-    m_quickOrder.clear();
-    QList<int> indexes = byDesktopIndex.keys();
-    std::sort(indexes.begin(), indexes.end());
-    for (int index : indexes) {
-        for (EffectWindow *window : byDesktopIndex.value(index)) {
-            m_quickOrder.append(window->internalId().toString());
+    const auto add = [this](const QString &direction, int dx, int dy) {
+        const QString id = neighbourId(dx, dy);
+        if (id.isEmpty()) {
+            return;
         }
-    }
+        EffectWindow *window = effects->findWindow(QUuid(id));
+        if (!window) {
+            return;
+        }
+        int desktop = 0;
+        if (!window->desktops().isEmpty() && window->desktops().first()) {
+            desktop = window->desktops().first()->x11DesktopNumber();
+        }
+        QVariantMap info;
+        info.insert(QStringLiteral("title"), window->caption());
+        info.insert(QStringLiteral("desktop"), desktop);
+        m_quickNeighbours.insert(direction, info);
+    };
+    add(QStringLiteral("up"), 0, -1);
+    add(QStringLiteral("down"), 0, 1);
+    add(QStringLiteral("left"), -1, 0);
+    add(QStringLiteral("right"), 1, 0);
 }
 
 void FoloniumOverviewEffect::enterQuickSwitch()
@@ -589,33 +601,32 @@ void FoloniumOverviewEffect::enterQuickSwitch()
     if (m_quickSwitch) {
         return;
     }
-    rebuildQuickOrder();
-    if (m_quickOrder.isEmpty()) {
-        return;
-    }
     m_quickSwitch = true;
     Q_EMIT quickSwitchChanged();
 
+    // The quick card is one window, but intent is spatial: use the all-desktop
+    // layout to decide which window lies up/left/right/down from the current
+    // one. The QML quick view hides the desktop cells.
+    setLevel(2);
+
     const QString active = effects->activeWindow() ? effects->activeWindow()->internalId().toString() : QString();
-    m_quickIndex = m_quickOrder.indexOf(active);
-    if (m_quickIndex < 0) {
-        m_quickIndex = 0;
-    }
-    m_selectedId = m_quickOrder[m_quickIndex];
+    m_selectedId = m_rects.contains(active) ? active : (m_rects.isEmpty() ? QString() : m_rects.constBegin().key());
+    refreshQuickNeighbours();
     Q_EMIT selectedChanged();
     effects->addRepaintFull();
 }
 
 void FoloniumOverviewEffect::quickStep(int dx, int dy)
 {
-    if (!m_quickSwitch || m_quickOrder.isEmpty()) {
-        return;
+    const QString best = neighbourId(dx, dy);
+    if (!best.isEmpty()) {
+        setSelected(best);
+    } else {
+        // At an edge: refresh so the hints still describe the available
+        // directions, but do not wrap to an unrelated corner window.
+        refreshQuickNeighbours();
+        Q_EMIT selectedChanged();
     }
-    const int step = dx != 0 ? (dx > 0 ? 1 : -1) : (dy > 0 ? 1 : -1);
-    m_quickIndex = (m_quickIndex + step + m_quickOrder.size()) % m_quickOrder.size();
-    m_selectedId = m_quickOrder[m_quickIndex];
-    Q_EMIT selectedChanged();
-    effects->addRepaintFull();
 }
 
 void FoloniumOverviewEffect::setSelected(const QString &id)
@@ -624,6 +635,7 @@ void FoloniumOverviewEffect::setSelected(const QString &id)
         return;
     }
     m_selectedId = id;
+    refreshQuickNeighbours();
     Q_EMIT selectedChanged();
     effects->addRepaintFull();
 }
