@@ -158,13 +158,17 @@ One gesture does everything:
 
 1. **Pinch three fingers in** — level 1: the current desktop's windows ease
    into view, still large and readable.
-2. **Keep the fingers down and move up/left/right/down** — the selection moves
-   to the neighbouring window in that direction. Each ~36 units of travel
-   moves one step; at an edge the selection stays put.
-3. **Pinch in further while still holding** — level 2: all virtual desktops
+2. **Swipe while it is still opening** — quick switch: only a large preview of
+   the candidate window is shown. Directional chips name the window each swipe
+   direction will pick, including windows on other desktops. Releasing focuses
+   it directly without showing the desktop grid.
+3. **Otherwise keep the fingers down and move up/left/right/down** — the
+   selection moves to the spatially neighbouring window. Each ~36 units of
+   travel moves one step; at an edge the selection stays put.
+4. **Pinch in further while still holding** — level 2: all virtual desktops
    are packed into close cells with their own wallpaper and number. Moving now
    traverses windows across desktops. Relaxing the pinch returns to level 1.
-4. **Lift the fingers** — the selected window is focused, the overview eases
+5. **Lift the fingers** — the selected window is focused, the overview eases
    back out, and the pointer jumps to the selected window.
 
 Monocle windows all share the full-screen geometry, so the overview lays them

@@ -69,8 +69,11 @@ Uninstalling:
 - It features a single-gesture window overview:
   - Pinch three fingers in to zoom the current desktop's windows out; pinch
     further while still holding to show all virtual desktops in close cells.
-  - Keep the fingers down and move up/left/right/down to select a neighbouring
-    window, or to cross into another desktop at level 2.
+  - Swipe while it is still opening for a single-window quick switch: spatial
+    direction chips show which window each way will focus, including windows on
+    other desktops.
+  - Keep the fingers down and move up/left/right/down to select a spatially
+    neighbouring window, or to cross into another desktop at level 2.
   - Lift the fingers to focus the selected window and move the pointer to it.
   - Outside the overview, pinch out to toggle monocle for the window under the
     cursor.
