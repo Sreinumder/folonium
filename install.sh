@@ -62,7 +62,7 @@ check_sources() {
         "$REPO/folonium-overview/OverviewEffect.h" \
         "$REPO/folonium-overview/OverviewEffect.cpp" \
         "$REPO/folonium-overview/main.cpp" \
-        "$REPO/folonium-overview/qml/Main.qml" \
+        "$REPO/folonium-overview/qml/Overview.qml" \
         "$REPO/folonium-saver/folonium_saver.py"; do
         [ -f "$f" ] || die "missing $f"
     done

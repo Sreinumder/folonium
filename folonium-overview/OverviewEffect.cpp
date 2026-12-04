@@ -77,7 +77,7 @@ QVector<QRectF> monocleRects(int count, const QRectF &area, qreal gap)
 FoloniumOverviewEffect::FoloniumOverviewEffect()
 {
     setViewCachingEnabled(true);
-    setSource(QUrl(QStringLiteral("qrc:/folonium/overview/qml/Main.qml")));
+    setSource(QUrl(QStringLiteral("qrc:/folonium/overview/qml/Overview.qml")));
     input()->installInputEventSpy(this);
 
     m_animation = new QVariantAnimation(this);

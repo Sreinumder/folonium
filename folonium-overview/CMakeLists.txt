@@ -30,7 +30,7 @@ kcoreaddons_add_plugin(foloniumoverview
 
 qt_add_resources(foloniumoverview folonium_overview_qml
     PREFIX "/folonium/overview"
-    FILES qml/Main.qml)
+    FILES qml/Overview.qml)
 
 target_link_libraries(foloniumoverview PRIVATE
     KWin::kwin
