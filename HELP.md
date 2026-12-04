@@ -145,23 +145,34 @@ together — see the next section.
 
 ## Monocle
 
-Monocle no longer stacks every window at the same full-screen geometry. The
-desktop keeps its normal tiled slots and only the focused window is maximised.
-Switching focus (shortcut, click, or the overview gesture) shrinks the old
-window back into its own tile and grows the new one, so leaving monocle is a
-small change rather than a whole re-layout.
+Monocle uses the main-branch behaviour: every window on the desktop is a
+full-screen window, stacked on top of the others. Focusing another window
+brings it forward. The overview cannot use those identical geometries for
+navigation, so for the gesture it lays the monocle stack out in its own slot
+grid; the real desktop stays a full-screen stack. Outside the overview, a
+three-finger pinch out toggles monocle for the window under the cursor.
 
 ## Touchpad gesture
 
 One gesture does everything:
 
-1. **Pinch three fingers in** — the current desktop's window structure eases
-   into view, zoomed out around the screen centre.
+1. **Pinch three fingers in** — level 1: the current desktop's windows ease
+   into view, still large and readable.
 2. **Keep the fingers down and move up/left/right/down** — the selection moves
-   to the neighbouring window in that direction. Each 42 units of travel moves
-   one step; at the edge the selection stays put.
-3. **Lift the fingers** — the selected window is focused and the overview
-   eases back out.
+   to the neighbouring window in that direction. Each ~36 units of travel
+   moves one step; at an edge the selection stays put.
+3. **Pinch in further while still holding** — level 2: all virtual desktops
+   are packed into close cells with their own wallpaper and number. Moving now
+   traverses windows across desktops. Relaxing the pinch returns to level 1.
+4. **Lift the fingers** — the selected window is focused, the overview eases
+   back out, and the pointer jumps to the selected window.
+
+Monocle windows all share the full-screen geometry, so the overview lays them
+out in its own slot grid for the gesture. The real monocle layout is unchanged:
+every window on that desktop is a full-screen window.
+
+Outside the overview gesture, a **three-finger pinch out** toggles monocle for
+the desktop and focuses the window under the cursor.
 
 The overview is drawn by the compiled `folonium-overview` effect. It reads the
 raw touchpad pinch from KWin, so the movement is continuous and does not go

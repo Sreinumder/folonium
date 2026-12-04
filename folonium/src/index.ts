@@ -1270,12 +1270,19 @@ var CustomEngine = class {
     // A lone window has no split to rotate or mirror, and both transforms are
     // no-ops on a leaf. Leave the view flags alone so they still apply when a
     // second window arrives (clearing them here used to persist the change).
-    //
-    // Monocle deliberately builds the normal tiled layout too. The controller
-    // maximises only the active window; every other window keeps its tiled
-    // slot behind it. Toggling monocle then just grows/shrinks the focused
-    // window instead of re-laying out the whole desktop, and switching focus
-    // visibly returns the previous window to where it belongs.
+    if (this.monocleActive()) {
+      // One tile holds every window, so KWin stacks them full size and the
+      // layout machinery stays out of the way.
+      this.currentAst = null;
+      this.currentKey = null;
+      this.builtKey = null;
+      this.currentCount = this.windows.length;
+      for (const window of this.windows) {
+        rootTile.windows.push(window);
+        this.windowTiles.set(window, rootTile);
+      }
+      return rootTile;
+    }
     const count = this.windows.length;
     if (count === 0) {
       this.currentAst = null;
@@ -1904,9 +1911,6 @@ var WindowHandler = class {
         keepAbove: false
       });
     }
-    // Fullscreen is one of the cases that hides the border regardless of the
-    // configured border mode.
-    controller().queuePostEvent({ t: "updateBorders", window: this.window });
   }
   minimizedChanged() {
     // The scratchpad owns this window's visibility. Let it reconcile a
@@ -1939,11 +1943,6 @@ var WindowHandler = class {
       this.window.resourceClass
     );
     this.maximized = state !== 0 /* MaximizeRestore */;
-    // Monocle applies its own maximise state in one pass. Letting each signal
-    // queue another rebuild here turns one focus change into a storm of them.
-    if (controller().monocleApplying) {
-      return;
-    }
     // Maximizing keeps the window in its tile slot. On restore, reassert the
     // tile so KWin puts it back where it was instead of at the end.
     if (this.canBeTiled() && this.wantsTiled) {
@@ -2213,21 +2212,22 @@ var WorkspaceHandler = class {
     }
     this.previousActivated = this.currentActivated;
     this.currentActivated = window;
-    // Update both sides of the focus change. Border modes that depend on the
-    // active window (and monocle, which hides every border) must not leave a
-    // stale noBorder behind.
-    if (this.previousActivated !== null) {
+    const borders = config().borders;
+    if (this.previousActivated !== null && (borders === 2 /* Active */ || borders === 3 /* FloatingActive */ && controller().isWindowTiled(this.previousActivated))) {
       controller().queuePostEvent({
         t: "setWindowProperties",
         window: this.previousActivated,
-        noBorder: !windowShowsBorder(this.previousActivated)
+        noBorder: true
       });
     }
-    if (window !== null) {
+    if (window === null) {
+      return;
+    }
+    if ((borders === 2 /* Active */ || borders === 3 /* FloatingActive */) && controller().isWindowTiled(window)) {
       controller().queuePostEvent({
         t: "setWindowProperties",
         window,
-        noBorder: !windowShowsBorder(window)
+        noBorder: false
       });
     }
     controller().queueEvent({
@@ -3775,14 +3775,6 @@ var Driver = class {
         setUntiledProps(kwinWindow);
       }
     }
-    // Maximized and fullscreen windows were skipped above because KWin owns
-    // their geometry. Their borders still follow the layout and the fullscreen
-    // state, so give every window one last border decision after the rebuild.
-    for (const kwinWindow of this.windowMap.keys()) {
-      if (controller().windowExists(kwinWindow)) {
-        applyWindowBorder(kwinWindow);
-      }
-    }
   }
   // Rebuilds the engine's own state without touching KWin. This is what a
   // display on another activity needs: tiles are shared between activities, so
@@ -4132,51 +4124,22 @@ function geometryMatchesTile(window, tile) {
   const slack = 1;
   return Math.abs(target.x - frame.x) <= slack && Math.abs(target.y - frame.y) <= slack && Math.abs(target.width - frame.width) <= slack && Math.abs(target.height - frame.height) <= slack;
 }
-// Whether the current border mode wants a border on this window. Monocle and
-// fullscreen always hide it, so the focused monocle window reads as a clean
-// full-screen window and a fullscreen app is never outlined.
-function windowShowsBorder(window) {
-  const borders = config().borders;
-  if (borders === 0 /* None */ || window.fullScreen) {
-    return false;
-  }
-  if (controller().isWindowInMonocle(window)) {
-    return false;
-  }
-  const tiled = controller().isWindowTiled(window) === true;
-  switch (borders) {
-    case 1 /* Floating */:
-      return !tiled;
-    case 2 /* Active */:
-      return tiled && window.active;
-    case 3 /* FloatingActive */:
-      return tiled ? window.active : true;
-    case 4 /* All */:
-      return true;
-    default:
-      return false;
-  }
-}
-function applyWindowBorder(window) {
-  window.noBorder = !windowShowsBorder(window);
-}
 function setTiledProps(window) {
   if (config().tiledWindowsBelow) {
     window.keepBelow = true;
   }
-  applyWindowBorder(window);
-  // Monocle owns the active window's maximise state. Unmaximising it here
-  // would undo the focus mode on every unrelated rebuild. Every other tile is
-  // restored to its slot.
-  if (!controller().isWindowInMonocle(window) || !window.active) {
-    window.setMaximize(false, false);
+  if (config().borders === 1 /* Floating */ || config().borders === 0 /* None */ || (config().borders === 2 /* Active */ || config().borders === 3 /* FloatingActive */) && !window.active) {
+    window.noBorder = true;
   }
+  window.setMaximize(false, false);
 }
 function setUntiledProps(window) {
   if (config().tiledWindowsBelow) {
     window.keepBelow = false;
   }
-  applyWindowBorder(window);
+  if (config().borders === 1 /* Floating */ || config().borders === 3 /* FloatingActive */) {
+    window.noBorder = false;
+  }
 }
 
 // src/controller/index.ts
@@ -4189,16 +4152,6 @@ var Controller = class {
     // Displays whose monocle the overview turned off while it is open, so the
     // real tiled layout is what the overview shows. Restored on close.
     this.monocleSuspended = /* @__PURE__ */ new Map();
-    // Windows maximised by monocle rather than by the user. Only these are
-    // restored when monocle ends, so a manually maximised tile is left alone.
-    this.monocleMaximized = /* @__PURE__ */ new Set();
-    // The window monocle last grew. Kept separately from the set so it can be
-    // restored even if its display lookup changed while it was full size.
-    this.monocleFocused = null;
-    // Set while applying monocle's maximise state; the window handler ignores
-    // the maximise signals that this causes, which would otherwise rebuild the
-    // same display again.
-    this.monocleApplying = false;
     // False until the open windows have been adopted at startup. An empty
     // window list before that means "not known yet", not "the user closed
     // everything", so monocle must not be cleared on it.
@@ -5255,125 +5208,6 @@ var Controller = class {
   toggleMonocle() {
     this.shortcutsHandler.toggleMonocle();
   }
-  // Move focus through the current display's tiled order. Used by the
-  // three-finger horizontal touchpad gesture, and by the overview's pinch
-  // selection when it only needs a step.
-  gestureSwitchWindow(direction) {
-    if (!this.started || direction === 0) {
-      return false;
-    }
-    const active = this.workspace.activeWindow;
-    const driver = active === null ? void 0 : this.windowDriver(active);
-    if (driver === void 0) {
-      return false;
-    }
-    const order = driver.windowOrder();
-    if (order.length < 2) {
-      return false;
-    }
-    let index = order.findIndex((window) => window === active);
-    if (index < 0) {
-      index = direction > 0 ? -1 : 0;
-    }
-    const target = order[(index + (direction > 0 ? 1 : -1) + order.length) % order.length];
-    if (target === void 0 || target === active) {
-      return false;
-    }
-    if (target.minimized) {
-      target.minimized = false;
-    }
-    this.workspace.activeWindow = target;
-    return true;
-  }
-  // Monocle is the normal tiled layout with only the focused window grown to
-  // fill the screen. Windows maximised here are remembered so ending monocle
-  // (or opening the overview) returns exactly those windows to their tiles and
-  // leaves a window the user maximised by hand alone.
-  applyMonocleFocus(display) {
-    const driver = this.getDriver(display);
-    if (driver === void 0) {
-      return;
-    }
-    const monocle = driver.getEngineType() === CUSTOM_ENGINE_TYPE &&
-      driver.getEngineSettings().monocle === true &&
-      driver.windowCount() > 1;
-    const active = this.workspace.activeWindow;
-    const restore = [];
-    console().debug(
-      "monocle focus",
-      display.toString(),
-      "on",
-      monocle,
-      "active",
-      active?.resourceClass ?? "",
-      "focused",
-      this.monocleFocused?.resourceClass ?? "",
-      "set",
-      this.monocleMaximized.size
-    );
-    const restoreWindow = (window) => {
-      if (window === null || window === undefined || !this.windowExists(window)) {
-        return;
-      }
-      console().debug("monocle restore", window.resourceClass, "mode", window.maximizeMode);
-      if (window.maximizeMode !== 0) {
-        window.setMaximize(false, false);
-        // KWin puts an unmaximised tiled window back itself, but the signal
-        // that normally reasserts the slot was suppressed above.
-        restore.push(window);
-      }
-      this.monocleMaximized.delete(window);
-    };
-    this.monocleApplying = true;
-    try {
-      // The focused window is restored first and without a display lookup:
-      // growing it can change what display it reports, and it must never be
-      // left maximised after monocle ends.
-      if (this.monocleFocused !== null) {
-        if (!monocle || this.monocleFocused !== active) {
-          restoreWindow(this.monocleFocused);
-          this.monocleFocused = null;
-        }
-      }
-      for (const window of Array.from(this.monocleMaximized)) {
-        if (!this.windowExists(window)) {
-          this.monocleMaximized.delete(window);
-          continue;
-        }
-        // Another output's monocle is handled by its own rebuild.
-        if (this.windowDriver(window) !== driver) {
-          continue;
-        }
-        if (!monocle || window !== active) {
-          restoreWindow(window);
-        }
-      }
-      if (monocle && active !== null && !active.fullScreen && this.windowExists(active) && this.windowDriver(active) === driver) {
-        console().debug("monocle grow", active.resourceClass, "mode", active.maximizeMode);
-        if (active.maximizeMode === 0) {
-          active.setMaximize(true, true);
-        }
-        this.monocleMaximized.add(active);
-        this.monocleFocused = active;
-      } else if (monocle) {
-        console().debug(
-          "monocle no active window on display",
-          active?.resourceClass ?? "",
-          "driver",
-          this.windowDriver(active ?? null) === driver
-        );
-      }
-    } finally {
-      this.monocleApplying = false;
-    }
-    // A forced event is needed here because post events run while the normal
-    // queue is already closed; the next pass re-manages the restored tiles.
-    for (const window of restore) {
-      if (this.windowExists(window)) {
-        this.queueEvent({ t: "tileWindow", window }, true);
-      }
-    }
-  }
   refreshSettings() {
     if (!this.settingsHandler.isVisible()) {
       return;
@@ -5696,18 +5530,6 @@ var Controller = class {
             driver.lastSavedSettings = JSON.stringify(settings);
           }
           driver.buildLayout(rootTile, display);
-          // Apply monocle after the rebuild: the active window may have
-          // changed, or monocle may just have been switched off. Read the
-          // setting rather than the engine's live window list: the rebuild is
-          // what fills that list and the post pass runs after it.
-          const monoWanted = driver.getEngineType() === CUSTOM_ENGINE_TYPE &&
-            driver.getEngineSettings().monocle === true &&
-            driver.windowCount() > 1;
-          if (monoWanted || this.monocleMaximized.size > 0 || this.monocleFocused !== null) {
-            // processEvents is still running, so this has to force its way
-            // into the post queue that is processed at the end of the pass.
-            this.queuePostEvent({ t: "monocleFocus", display }, true);
-          }
           this.dbusHandler?.setState(display, driver.stateJson());
           rebuilt = true;
         }
@@ -6398,16 +6220,6 @@ var Controller = class {
         }
         return;
       }
-      case "monocleFocus": {
-        this.applyMonocleFocus(ev.display);
-        return;
-      }
-      case "updateBorders": {
-        if (this.windowExists(ev.window)) {
-          applyWindowBorder(ev.window);
-        }
-        return;
-      }
       case "toggleSettingsMenu": {
         console().log("toggling settings menu");
         if (this.settingsHandler.isVisible()) {
@@ -6618,12 +6430,6 @@ function main(api, qmlObjects) {
   // only be cleared after this point.
   controller().started = true;
 }
-// Called by main.qml's three-finger swipe handlers. Kept as a module export so
-// the QML side does not need to reach into the controller internals.
-function gestureSwitchWindow(direction) {
-  return controller().gestureSwitchWindow(Number(direction) > 0 ? 1 : -1);
-}
 export {
-  main,
-  gestureSwitchWindow
+  main
 };

@@ -61,15 +61,19 @@ Uninstalling:
     - toggle floating for active window
     - toggle tiling entirely
     - Define different sets of config like above.
-  - Monocle keeps the normal tiled slots and maximises only the focused window.
-    Switching focus grows/shrinks that window instead of re-laying out the
-    desktop.
+  - Monocle stacks every window on the desktop as a full-screen window, like
+    the main branch. The gesture overview gives that stack a traversable slot
+    grid, and pinch-out outside the overview toggles monocle for the window
+    under the cursor.
   - It uses a saver script that saves all the tiling state of each screen and desktop and remembers it. so the state persists even after logout/shutdown.
 - It features a single-gesture window overview:
-  - Pinch three fingers in to zoom the current desktop's window structure out.
+  - Pinch three fingers in to zoom the current desktop's windows out; pinch
+    further while still holding to show all virtual desktops in close cells.
   - Keep the fingers down and move up/left/right/down to select a neighbouring
-    window.
-  - Lift the fingers to focus the selected window.
+    window, or to cross into another desktop at level 2.
+  - Lift the fingers to focus the selected window and move the pointer to it.
+  - Outside the overview, pinch out to toggle monocle for the window under the
+    cursor.
   - The gesture reads raw touchpad movement directly in the compiled effect, with
     ease-in/ease-out animation.
 

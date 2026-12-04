@@ -1,5 +1,4 @@
-// A gesture-first window overview: pinch in to open, move while holding to
-// choose a neighbouring window, release to focus it.
+// A gesture-first overview with two pinch levels.
 // SPDX-License-Identifier: MIT
 #pragma once
 
@@ -18,13 +17,16 @@ namespace KWin
 {
 
 class EffectWindow;
+class VirtualDesktop;
 
 class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
 {
     Q_OBJECT
     Q_PROPERTY(qreal progress READ progress NOTIFY progressChanged)
-    Q_PROPERTY(qreal zoom READ zoom NOTIFY progressChanged)
+    Q_PROPERTY(qreal zoom READ zoom NOTIFY zoomChanged)
+    Q_PROPERTY(int level READ level NOTIFY levelChanged)
     Q_PROPERTY(QVariantMap layout READ layout NOTIFY layoutChanged)
+    Q_PROPERTY(QVariantMap desktopCells READ desktopCells NOTIFY layoutChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
 
 public:
@@ -39,7 +41,9 @@ public:
 
     qreal progress() const { return m_progress; }
     qreal zoom() const;
+    int level() const { return m_level; }
     QVariantMap layout() const { return m_layout; }
+    QVariantMap desktopCells() const { return m_desktopCells; }
     QString selectedId() const { return m_selectedId; }
 
     void pinchGestureBegin(PointerPinchGestureBeginEvent *event) override;
@@ -49,6 +53,8 @@ public:
 
 Q_SIGNALS:
     void progressChanged();
+    void zoomChanged();
+    void levelChanged();
     void layoutChanged();
     void selectedChanged();
 
@@ -57,18 +63,25 @@ private:
     void closeOverview(bool commit);
     void startProgress(qreal target);
     void animationFinished();
+    void setLevel(int level);
     void rebuildLayout();
     void selectNeighbour(int dx, int dy);
     void setSelected(const QString &id);
+    void toggleMonocleUnderCursor();
+    void warpToWindow(EffectWindow *window);
     bool eligible(EffectWindow *window) const;
     QRectF rectFor(EffectWindow *window) const;
+    VirtualDesktop *desktopFor(EffectWindow *window, const QList<VirtualDesktop *> &desktops) const;
 
     bool m_gesture = false;
     bool m_open = false;
+    bool m_monocleGesture = false;
     bool m_commitOnClose = false;
+    int m_level = 0;
     QPointF m_move;
     qreal m_progress = 0.0;
     QVariantMap m_layout;
+    QVariantMap m_desktopCells;
     QHash<QString, QRectF> m_rects;
     QString m_selectedId;
     QVariantAnimation *m_animation = nullptr;

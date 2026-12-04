@@ -2,9 +2,11 @@
     Folonium Overview scene.
     SPDX-License-Identifier: MIT
 
-    One gesture only: pinch three fingers in, keep them down and move to choose
-    a neighbouring window, then release. The C++ effect owns the gesture,
-    selection and the ease-in/out progress; this scene draws the structure.
+    One gesture:
+      pinch in once  -> current desktop's windows, large enough to read
+      pinch further  -> every desktop, packed into cells
+      move while held -> choose a neighbouring window / desktop
+      release         -> focus it and move the pointer to it
 */
 import QtQuick
 import org.kde.kirigami as Kirigami
@@ -27,13 +29,15 @@ Item {
 
     readonly property real p: effect.progress
     readonly property real zoom: effect.zoom
+    readonly property int level: effect.level
+    readonly property bool animateLayout: root.p > 0.99
     readonly property color accent: Kirigami.Theme.highlightColor
 
-    // Wallpaper and a dark wash: both fade in with the gesture, so the first
-    // frame is still the real desktop.
+    // Wallpaper and a dark wash for the single-desktop view. In the all-desktop
+    // view each desktop cell draws its own wallpaper instead.
     Item {
         anchors.fill: parent
-        opacity: root.p
+        opacity: root.level >= 2 ? 0 : root.p
 
         KWinComponents.DesktopBackground {
             anchors.fill: parent
@@ -44,17 +48,71 @@ Item {
         Rectangle {
             anchors.fill: parent
             color: "black"
-            opacity: 0.55
+            opacity: 0.5
         }
     }
 
-    // Every window on this desktop. The C++ effect supplies its layout rect:
-    // a maximized monocle window uses its restore geometry, so the structure
-    // is correct even before anything is retiled.
+    // Desktop cells behind the windows when the user pinches further.
+    Repeater {
+        model: KWinComponents.VirtualDesktopModel {}
+
+        delegate: Item {
+            id: desktopCell
+            required property QtObject desktop
+            required property int index
+
+            readonly property string desktopId: String(desktop.id)
+            readonly property var cell: effect.desktopCells[desktopId]
+            readonly property bool current: desktop === root.currentDesktop
+
+            visible: root.level >= 2 && cell !== undefined
+            opacity: visible ? root.p : 0
+            x: cell !== undefined ? cell[0] : 0
+            y: cell !== undefined ? cell[1] : 0
+            width: cell !== undefined ? cell[2] : 0
+            height: cell !== undefined ? cell[3] : 0
+            clip: true
+
+            Behavior on opacity {
+                NumberAnimation { duration: 180; easing.type: Easing.InOutCubic }
+            }
+
+            KWinComponents.DesktopBackground {
+                anchors.fill: parent
+                activity: root.activity
+                desktop: desktopCell.desktop
+                outputName: root.targetScreen.name
+            }
+            Rectangle {
+                anchors.fill: parent
+                color: Qt.rgba(0, 0, 0, 0.48)
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: 8
+                color: "transparent"
+                border.width: desktopCell.current ? 2 : 1
+                border.color: desktopCell.current ? root.accent : Qt.rgba(1, 1, 1, 0.28)
+            }
+            Text {
+                x: 10
+                y: 8
+                text: desktopCell.desktop.x11DesktopNumber
+                color: "white"
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                style: Text.Outline
+                styleColor: Qt.rgba(0, 0, 0, 0.6)
+            }
+        }
+    }
+
+    // Windows. At level 1 only the current desktop is in the model; at level 2
+    // every desktop is, and the C++ layout maps each window into its cell.
     Repeater {
         model: KWinComponents.WindowFilterModel {
             activity: root.activity
-            desktop: root.currentDesktop
+            desktop: root.level === 1 ? root.currentDesktop : null
             screenName: root.targetScreen.name
             windowModel: KWinComponents.WindowModel {}
             minimizedWindows: false
@@ -83,19 +141,35 @@ Item {
             y: root.cy + (tile.ly - root.screenY - root.cy) * root.zoom
             width: tile.lw * root.zoom
             height: tile.lh * root.zoom
-            opacity: selected ? 1 : (1 - 0.35 * root.p)
-            scale: selected ? (1 + 0.035 * root.p) : 1
+            opacity: selected ? 1 : (1 - 0.32 * root.p)
+            scale: selected ? (1 + 0.03 * root.p) : 1
             transformOrigin: Item.Center
 
+            Behavior on x {
+                enabled: root.animateLayout
+                NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
+            }
+            Behavior on y {
+                enabled: root.animateLayout
+                NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
+            }
+            Behavior on width {
+                enabled: root.animateLayout
+                NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
+            }
+            Behavior on height {
+                enabled: root.animateLayout
+                NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
+            }
             Behavior on opacity {
-                NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
             }
             Behavior on scale {
-                NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: 170; easing.type: Easing.OutCubic }
             }
 
-            // Cover-cropped live thumbnail: normal tiles match their real
-            // aspect, a maximized monocle tile is cropped instead of squashed.
+            // Live thumbnail, cover-cropped instead of squashed when the tile
+            // aspect differs from the real window.
             Item {
                 anchors.fill: parent
                 clip: true
@@ -116,7 +190,7 @@ Item {
                 radius: 6
                 color: "transparent"
                 border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.13)
+                border.color: Qt.rgba(1, 1, 1, 0.14)
                 opacity: root.p
             }
 
@@ -132,8 +206,6 @@ Item {
                 }
             }
 
-            // A compact title band makes the window identifiable even when its
-            // live preview is cropped.
             Rectangle {
                 readonly property int bandHeight: Math.min(tile.height, 30)
                 anchors.left: parent.left
@@ -172,15 +244,17 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: 20
-        text: i18nd("kwin_effect_foloniumoverview", "Move to choose · release to focus")
+        text: root.level >= 2
+            ? i18nd("kwin_effect_foloniumoverview", "Move across desktops · release to focus")
+            : i18nd("kwin_effect_foloniumoverview", "Move to choose · pinch further for desktops")
         color: "white"
-        opacity: 0.85 * root.p
+        opacity: 0.88 * root.p
         font.pixelSize: 14
         style: Text.Outline
         styleColor: Qt.rgba(0, 0, 0, 0.5)
     }
 
-    // No mouse input: this overview exists for the pinch gesture only.
+    // This overview is gesture-only.
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.AllButtons
