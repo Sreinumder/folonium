@@ -149,8 +149,10 @@ Monocle uses the main-branch behaviour: every window on the desktop is a
 full-screen window, stacked on top of the others. Focusing another window
 brings it forward. The overview cannot use those identical geometries for
 navigation, so for the gesture it lays the monocle stack out in its own slot
-grid; the real desktop stays a full-screen stack. Outside the overview, a
-three-finger pinch out toggles monocle for the window under the cursor.
+grid. Those slots are assigned in a stable window-id order, so changing focus
+never reshuffles the overview. The real desktop stays a full-screen stack.
+Outside the overview, a three-finger pinch out toggles monocle for the window
+under the cursor.
 
 ## Touchpad gesture
 

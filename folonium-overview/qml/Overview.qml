@@ -153,6 +153,8 @@ Item {
             width: tile.lw * root.zoom
             height: tile.lh * root.zoom
             opacity: present ? (selected ? 1 : (1 - 0.32 * root.p)) : 0
+            scale: selected ? (1 + 0.03 * root.p) : 1
+            transformOrigin: Item.Center
             z: selected ? 2 : 1
 
             Behavior on x {
@@ -173,6 +175,9 @@ Item {
             }
             Behavior on opacity {
                 NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+            }
+            Behavior on scale {
+                NumberAnimation { duration: 170; easing.type: Easing.OutCubic }
             }
 
             // Live thumbnail, cover-cropped instead of squashed when the tile

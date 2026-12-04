@@ -78,6 +78,16 @@ QVector<QRectF> monocleRects(int count, const QRectF &area, qreal gap)
     }
     return rects;
 }
+
+// Monocle windows all share one geometry, so the overview's synthetic slot
+// order must not depend on the current focus or the stacking order. A stable
+// id sort keeps every window in the same overview slot while focus moves.
+void stableWindowOrder(QList<EffectWindow *> &windows)
+{
+    std::sort(windows.begin(), windows.end(), [](EffectWindow *a, EffectWindow *b) {
+        return a->internalId().toString() < b->internalId().toString();
+    });
+}
 }
 
 FoloniumOverviewEffect::FoloniumOverviewEffect()
@@ -550,7 +560,7 @@ void FoloniumOverviewEffect::rebuildLayout()
                               cellW, cellH);
             cells.insert(desktop->id(), QVariantList{cell.x(), cell.y(), cell.width(), cell.height()});
 
-            const QList<EffectWindow *> windows = grouped.value(desktop);
+            QList<EffectWindow *> windows = grouped.value(desktop);
             if (windows.isEmpty()) {
                 continue;
             }
@@ -566,6 +576,7 @@ void FoloniumOverviewEffect::rebuildLayout()
                 }
             }
             if (monocle) {
+                stableWindowOrder(windows);
                 source = monocleRects(windows.size(), screen, 12.0);
             } else {
                 for (EffectWindow *window : windows) {
@@ -588,7 +599,7 @@ void FoloniumOverviewEffect::rebuildLayout()
             }
         }
     } else {
-        const QList<EffectWindow *> windows = grouped.value(current);
+        QList<EffectWindow *> windows = grouped.value(current);
         if (!windows.isEmpty()) {
             bool monocle = windows.size() > 1;
             const QRectF first = rectFor(windows.first());
@@ -602,6 +613,7 @@ void FoloniumOverviewEffect::rebuildLayout()
             }
             QVector<QRectF> source;
             if (monocle) {
+                stableWindowOrder(windows);
                 const QRectF area(screen.x() + screen.width() * 0.05,
                                   screen.y() + screen.height() * 0.08,
                                   screen.width() * 0.90,
