@@ -76,6 +76,11 @@ Uninstalling:
     desktop and keep the selected window.
   - Release to focus the selected window and move the pointer onto it. No
     quick-switch mode and no persistent overview state.
+  - Small windows get extra selection gravity, so they are easier to acquire
+    and resist being handed over to a larger neighbour.
+  - Desktop numbers and window title/icon bands are shown by default and can be
+    hidden. Padding around the desktop cells is configurable, including `0`.
+    Use `folonium-overview-settings` (`numbers`, `titles`, `padding`, `show`).
   - Outside the overview, pinch out to toggle monocle for the window under the
     cursor.
   - The gesture reads raw touchpad movement directly in the compiled effect, with

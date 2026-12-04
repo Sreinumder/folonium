@@ -18,6 +18,9 @@
 #include <QVariantAnimation>
 #include <QVector>
 
+#include <KConfigGroup>
+#include <KSharedConfig>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -37,7 +40,10 @@ constexpr qreal kPointerBaseGain = 1.15;
 constexpr qreal kPointerSpeedRef = 7.0;      // raw speed where acceleration starts to bite
 constexpr qreal kPointerMaxBoost = 2.4;
 constexpr qreal kPointerVelocityDecay = 0.68;
+constexpr qreal kSmallWindowHold = 1.15;    // resistance when leaving a small window
+constexpr qreal kSmallWindowAcquire = 0.5;  // help entering a small window
 constexpr int kAnimationMs = 220;
+constexpr auto kConfigGroup = "Effect-foloniumoverview";
 
 QRectF screenRectOf(LogicalOutput *screen)
 {
@@ -79,6 +85,7 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
     setViewCachingEnabled(true);
     setSource(QUrl(QStringLiteral("qrc:/folonium/overview/qml/Overview.qml")));
     input()->installInputEventSpy(this);
+    loadSettings();
 
     m_animation = new QVariantAnimation(this);
     m_animation->setDuration(kAnimationMs);
@@ -138,6 +145,20 @@ bool FoloniumOverviewEffect::supported()
 
 void FoloniumOverviewEffect::reconfigure(ReconfigureFlags)
 {
+    loadSettings();
+    if (m_open) {
+        rebuildLayout();
+        effects->addRepaintFull();
+    }
+}
+
+void FoloniumOverviewEffect::loadSettings()
+{
+    const KConfigGroup group(KSharedConfig::openConfig(), QString::fromLatin1(kConfigGroup));
+    m_showDesktopNumbers = group.readEntry(QStringLiteral("ShowDesktopNumbers"), true);
+    m_showWindowTitles = group.readEntry(QStringLiteral("ShowWindowTitles"), true);
+    m_padding = std::clamp(group.readEntry(QStringLiteral("Padding"), 0), 0, 96);
+    Q_EMIT settingsChanged();
 }
 
 int FoloniumOverviewEffect::requestedEffectChainPosition() const
@@ -480,9 +501,10 @@ void FoloniumOverviewEffect::rebuildLayout()
         const int count = populated.size();
         const int columns = count <= 2 ? std::max(1, count) : (count <= 4 ? 2 : 3);
         const int rows = (count + columns - 1) / columns;
-        const qreal gap = 4.0;
-        const qreal availableW = screen.width() * 0.99;
-        const qreal availableH = screen.height() * 0.97;
+        const qreal padding = m_padding;
+        const qreal gap = padding;
+        const qreal availableW = std::max(1.0, screen.width() - 2.0 * padding);
+        const qreal availableH = std::max(1.0, screen.height() - 2.0 * padding);
         qreal cellW = std::min(availableW / std::max(1, columns),
                                availableH / std::max(1, rows) * screen.width() / screen.height());
         const qreal cellH = cellW * screen.height() / screen.width();
@@ -615,8 +637,17 @@ void FoloniumOverviewEffect::moveFocusBy(const QPointF &delta)
 
 QString FoloniumOverviewEffect::windowAtPointer() const
 {
+    if (m_rects.isEmpty()) {
+        return QString();
+    }
+
+    qreal maxArea = 1.0;
+    for (auto it = m_rects.cbegin(); it != m_rects.cend(); ++it) {
+        maxArea = std::max(maxArea, it.value().width() * it.value().height());
+    }
+
     QString best;
-    qreal bestDistance = std::numeric_limits<qreal>::max();
+    qreal bestScore = std::numeric_limits<qreal>::max();
     qreal bestArea = std::numeric_limits<qreal>::max();
 
     for (auto it = m_rects.cbegin(); it != m_rects.cend(); ++it) {
@@ -628,9 +659,20 @@ QString FoloniumOverviewEffect::windowAtPointer() const
             ? rect.top() - m_pointer.y()
             : (m_pointer.y() > rect.bottom() ? m_pointer.y() - rect.bottom() : 0.0);
         const qreal distance = std::hypot(dx, dy);
-        const qreal area = rect.width() * rect.height();
-        if (distance < bestDistance - 0.5 || (std::abs(distance - bestDistance) <= 0.5 && area < bestArea)) {
-            bestDistance = distance;
+        const qreal area = std::max(1.0, rect.width() * rect.height());
+
+        // Small windows get a larger gravity: they are easier to acquire and,
+        // once selected, they resist being handed over to a large neighbour.
+        // The current window gets the stronger hold term.
+        const qreal areaRatio = maxArea / area;
+        const qreal importance = std::clamp(6.0 + 10.0 * (areaRatio - 1.0), 6.0, 48.0);
+        const bool current = it.key() == m_selectedId;
+        const qreal rawBonus = importance * (current ? kSmallWindowHold : kSmallWindowAcquire);
+        const qreal sizeCap = std::max(6.0, (current ? 0.9 : 0.6) * std::min(rect.width(), rect.height()));
+        const qreal score = distance - std::min(rawBonus, sizeCap);
+
+        if (score < bestScore - 0.01 || (std::abs(score - bestScore) <= 0.01 && area < bestArea)) {
+            bestScore = score;
             bestArea = area;
             best = it.key();
         }

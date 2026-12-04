@@ -1,0 +1,68 @@
+#!/bin/sh
+# Overview effect settings. Writes KWin's effect config and reloads it.
+# SPDX-License-Identifier: MIT
+set -eu
+
+GROUP="Effect-foloniumoverview"
+
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") <command> [value]
+
+  numbers on|off     show desktop numbers
+  titles on|off      show window title/icon bands
+  padding <pixels>   gap around desktop cells (0 .. 96)
+  show               print the current values
+
+Settings live in kwinrc under [$GROUP].
+EOF
+}
+
+bool_value() {
+    case "${1:-}" in
+        on|true|1|yes) echo true ;;
+        off|false|0|no) echo false ;;
+        *) echo "expected on or off" >&2; exit 2 ;;
+    esac
+}
+
+write() {
+    kwriteconfig6 --file kwinrc --group "$GROUP" --key "$1" "$2"
+}
+
+case "${1:-}" in
+    numbers)
+        write ShowDesktopNumbers "$(bool_value "${2:-}")"
+        ;;
+    titles)
+        write ShowWindowTitles "$(bool_value "${2:-}")"
+        ;;
+    padding)
+        value="${2:-}"
+        case "$value" in
+            ''|*[!0-9]*) echo "padding must be a whole number from 0 to 96" >&2; exit 2 ;;
+        esac
+        if [ "$value" -gt 96 ]; then
+            echo "padding must be a whole number from 0 to 96" >&2
+            exit 2
+        fi
+        write Padding "$value"
+        ;;
+    show)
+        printf 'numbers: %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key ShowDesktopNumbers --default true)"
+        printf 'titles:  %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key ShowWindowTitles --default true)"
+        printf 'padding: %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key Padding --default 0)"
+        exit 0
+        ;;
+    -h|--help|help)
+        usage
+        exit 0
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac
+
+# KWin reconfigures effects from kwinrc; no logout is needed for these keys.
+qdbus org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true

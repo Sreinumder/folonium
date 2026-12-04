@@ -18,6 +18,7 @@ SAVER_DIR=$DATA/folonium-saver
 SERVICE_FILE=$DATA/dbus-1/services/xyz.vaughanm.folonium.service
 SETTINGS_APP=$DATA/applications/folonium-settings.desktop
 LOCAL_PREFIX=${DATA%/share}
+BIN_DIR=$LOCAL_PREFIX/bin
 PLUGIN_DIR=$LOCAL_PREFIX/lib/qt6/plugins
 OVERVIEW_BUILD_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/folonium/overview-build
 
@@ -62,6 +63,7 @@ check_sources() {
         "$REPO/folonium-overview/OverviewEffect.h" \
         "$REPO/folonium-overview/OverviewEffect.cpp" \
         "$REPO/folonium-overview/main.cpp" \
+        "$REPO/folonium-overview/overview-settings" \
         "$REPO/folonium-overview/qml/Overview.qml" \
         "$REPO/folonium-saver/folonium_saver.py"; do
         [ -f "$f" ] || die "missing $f"
@@ -89,6 +91,12 @@ install_settings_app() {
     say "Installing settings launcher to $SETTINGS_APP"
     install -d -- "$(dirname -- "$SETTINGS_APP")"
     install -m 644 -- "$REPO/folonium/res/folonium-settings.desktop" "$SETTINGS_APP"
+}
+
+install_overview_settings() {
+    say "Installing overview settings helper to $BIN_DIR/folonium-overview-settings"
+    install -d -- "$BIN_DIR"
+    install -m 755 -- "$REPO/folonium-overview/overview-settings" "$BIN_DIR/folonium-overview-settings"
 }
 
 install_saver() {
@@ -266,6 +274,7 @@ install_all() {
     migrate_from_polonium
     install_script
     install_settings_app
+    install_overview_settings
     build_overview_effect
     # The old QML package used the same id; the compiled plugin replaces it.
     rm -rf -- "$OLD_EFFECT_DIR"
@@ -321,6 +330,7 @@ uninstall_all() {
     rm -rf -- "$SCRIPT_DIR" "$OLD_EFFECT_DIR" "$SAVER_DIR"
     rm -rf -- "${XDG_RUNTIME_DIR:-/tmp}"/folonium-load.* 2>/dev/null || true
     rm -f -- "$SERVICE_FILE" "$SETTINGS_APP"
+    rm -f -- "$BIN_DIR/folonium-overview-settings"
     rm -f -- "$PLUGIN_DIR/kwin/effects/plugins/foloniumoverview.so"
     rm -f -- "$CONFIG/environment.d/folonium.conf" "$CONFIG/plasma-workspace/env/folonium.sh"
 

@@ -29,6 +29,9 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(QVariantMap layout READ layout NOTIFY layoutChanged)
     Q_PROPERTY(QVariantMap desktopCells READ desktopCells NOTIFY layoutChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
+    Q_PROPERTY(bool showDesktopNumbers READ showDesktopNumbers NOTIFY settingsChanged)
+    Q_PROPERTY(bool showWindowTitles READ showWindowTitles NOTIFY settingsChanged)
+    Q_PROPERTY(int padding READ padding NOTIFY settingsChanged)
 
 public:
     enum class State {
@@ -52,6 +55,9 @@ public:
     QVariantMap layout() const { return m_layout; }
     QVariantMap desktopCells() const { return m_desktopCells; }
     QString selectedId() const { return m_selectedId; }
+    bool showDesktopNumbers() const { return m_showDesktopNumbers; }
+    bool showWindowTitles() const { return m_showWindowTitles; }
+    int padding() const { return m_padding; }
 
     void pinchGestureBegin(PointerPinchGestureBeginEvent *event) override;
     void pinchGestureUpdate(PointerPinchGestureUpdateEvent *event) override;
@@ -64,8 +70,10 @@ Q_SIGNALS:
     void levelChanged();
     void layoutChanged();
     void selectedChanged();
+    void settingsChanged();
 
 private:
+    void loadSettings();
     void setState(State state);
     void startOverview();
     void closeOverview(bool commit);
@@ -92,6 +100,9 @@ private:
     bool m_open = false;
     bool m_monocleGesture = false;
     bool m_commitOnClose = false;
+    bool m_showDesktopNumbers = true;
+    bool m_showWindowTitles = true;
+    int m_padding = 0;
     int m_level = 0;
     QPointF m_pointer;
     QPointF m_velocity;

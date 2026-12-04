@@ -30,6 +30,8 @@ Item {
     readonly property real p: effect.progress
     readonly property real zoom: effect.zoom
     readonly property int level: effect.level
+    readonly property bool showNumbers: effect.showDesktopNumbers
+    readonly property bool showTitles: effect.showWindowTitles
     readonly property bool animateLayout: root.p > 0.99
     readonly property color accent: Kirigami.Theme.highlightColor
 
@@ -93,6 +95,17 @@ Item {
                 color: "transparent"
                 border.width: desktopCell.current ? 2 : 1
                 border.color: desktopCell.current ? root.accent : Qt.rgba(1, 1, 1, 0.28)
+            }
+            Text {
+                visible: root.showNumbers
+                x: 10
+                y: 8
+                text: desktopCell.desktop.x11DesktopNumber
+                color: "white"
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                style: Text.Outline
+                styleColor: Qt.rgba(0, 0, 0, 0.6)
             }
         }
     }
@@ -192,6 +205,39 @@ Item {
                 opacity: tile.selected ? root.p : 0
                 Behavior on opacity {
                     NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
+                }
+            }
+
+            Rectangle {
+                visible: root.showTitles
+                readonly property int bandHeight: Math.min(tile.height, 30)
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: bandHeight
+                opacity: root.p
+                color: Qt.rgba(0, 0, 0, 0.72)
+
+                Row {
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    anchors.rightMargin: 8
+                    spacing: 6
+
+                    Kirigami.Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16
+                        height: 16
+                        source: tile.window.icon
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(1, parent.width - 22)
+                        text: tile.window.caption
+                        color: "white"
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
                 }
             }
         }

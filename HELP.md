@@ -190,6 +190,23 @@ unchanged and work normally outside the overview.
 effect and makes sure the InputActions KWin effect is enabled with the
 `kwin_gesturesEnabled` key.
 
+## Overview settings
+
+The overview reads its settings from kwinrc under
+`[Effect-foloniumoverview]`. The installed helper writes them and asks KWin to
+reconfigure, so no logout is needed for these:
+
+```sh
+folonium-overview-settings show
+folonium-overview-settings numbers off   # hide desktop numbers
+folonium-overview-settings titles off    # hide window title/icon bands
+folonium-overview-settings padding 0     # gap around desktop cells, 0..96
+```
+
+Defaults are numbers on, titles on and padding `0`. The selection pointer also
+gives small windows more gravity: they are easier to acquire and resist being
+handed over to a much larger neighbour.
+
 ## Notes
 
 - Plasma 6 Wayland only; X11 is not supported.
