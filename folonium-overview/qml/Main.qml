@@ -39,16 +39,25 @@ Item {
         if (info === undefined) {
             return "";
         }
-        const prefix = direction === "up" ? "↑ " : direction === "down" ? "↓ " : direction === "left" ? "← " : "→ ";
+        const prefixes = {
+            "up": "↑ ",
+            "down": "↓ ",
+            "left": "← ",
+            "right": "→ ",
+            "up-left": "↖ ",
+            "up-right": "↗ ",
+            "down-left": "↙ ",
+            "down-right": "↘ "
+        };
         const desktop = info.desktop > 0 ? "  ·  D" + info.desktop : "";
-        return prefix + info.title + desktop;
+        return prefixes[direction] + info.title + desktop;
     }
 
     // Wallpaper and a dark wash for the single-desktop view. In the all-desktop
     // view each desktop cell draws its own wallpaper instead.
     Item {
         anchors.fill: parent
-        opacity: root.level >= 2 ? 0 : root.p
+        opacity: root.quick ? root.p : (root.level >= 2 ? 0 : root.p)
 
         KWinComponents.DesktopBackground {
             anchors.fill: parent
@@ -259,6 +268,18 @@ Item {
                     }
                 }
             }
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton
+                onClicked: {
+                    if (effect.selectedId === tile.id) {
+                        effect.activateWindow(tile.id);
+                    } else {
+                        effect.selectWindow(tile.id);
+                    }
+                }
+            }
         }
     }
 
@@ -269,8 +290,8 @@ Item {
         text: root.quick
             ? i18nd("kwin_effect_foloniumoverview", "Quick switch · release to focus")
             : (root.level >= 2
-                ? i18nd("kwin_effect_foloniumoverview", "Move across desktops · release to focus")
-                : i18nd("kwin_effect_foloniumoverview", "Move to choose · pinch further for desktops"))
+                ? i18nd("kwin_effect_foloniumoverview", "3-finger swipe to move · pinch out or click to focus")
+                : i18nd("kwin_effect_foloniumoverview", "3-finger swipe to move · pinch further for desktops"))
         color: "white"
         opacity: 0.88 * root.p
         font.pixelSize: 14
@@ -288,9 +309,10 @@ Item {
         component QuickHint: Rectangle {
             id: hint
             property string text: ""
+            property bool compact: false
             visible: text !== ""
-            width: Math.min(root.screenW * 0.34, label.implicitWidth + 18)
-            height: 28
+            width: Math.min(root.screenW * (hint.compact ? 0.23 : 0.31), label.implicitWidth + 18)
+            height: hint.compact ? 25 : 28
             radius: 7
             color: Qt.rgba(0, 0, 0, 0.68)
             border.width: 1
@@ -302,7 +324,7 @@ Item {
                 width: Math.max(1, hint.width - 18)
                 text: hint.text
                 color: "white"
-                font.pixelSize: 12
+                font.pixelSize: hint.compact ? 11 : 12
                 elide: Text.ElideRight
                 horizontalAlignment: Text.AlignHCenter
             }
@@ -331,13 +353,52 @@ Item {
             anchors.rightMargin: 24
             text: root.quickLabel("right")
         }
+        QuickHint {
+            compact: true
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.leftMargin: 30
+            anchors.topMargin: 96
+            text: root.quickLabel("up-left")
+        }
+        QuickHint {
+            compact: true
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.rightMargin: 30
+            anchors.topMargin: 96
+            text: root.quickLabel("up-right")
+        }
+        QuickHint {
+            compact: true
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: 30
+            anchors.bottomMargin: 78
+            text: root.quickLabel("down-left")
+        }
+        QuickHint {
+            compact: true
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 30
+            anchors.bottomMargin: 78
+            text: root.quickLabel("down-right")
+        }
     }
 
-    // This overview is gesture-only.
+    // This overview is gesture-only. Clicks that reach the background leave
+    // the overview; clicks on a window are handled by the tile itself.
     MouseArea {
+        z: -1
         anchors.fill: parent
         acceptedButtons: Qt.AllButtons
         onPressed: (mouse) => mouse.accepted = true
+        onClicked: (mouse) => {
+            if (mouse.button === Qt.LeftButton) {
+                effect.exitOverview(false);
+            }
+        }
         onWheel: (wheel) => wheel.accepted = true
     }
 }

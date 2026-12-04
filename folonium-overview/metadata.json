@@ -6,10 +6,10 @@
             }
         ],
         "Category": "Window Management",
-        "Description": "A touchpad-driven window overview: pinch in, keep the fingers down, move to choose a neighbouring window, release to focus it",
+        "Description": "A touchpad-driven spatial overview: pinch to open, three-finger swipe an accelerated focus pointer, pinch out or click to focus the selection",
         "EnabledByDefault": false,
         "License": "MIT",
         "Name": "Folonium Overview",
-        "Version": "0.2"
+        "Version": "0.3"
     }
 }

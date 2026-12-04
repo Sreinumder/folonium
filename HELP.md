@@ -35,7 +35,7 @@ Local changes and the rule-based work are by
 | Directory | What it is | Where it is used from |
 | --- | --- | --- |
 | `folonium/` | Folonium tiling script (Polonium v1.2.2) plus local changes) | installed copy in `~/.local/share/kwin/scripts/folonium` |
-| `folonium-overview/` | Compiled gesture overview: pinch in, hold and move to choose, release to focus | plugin in `~/.local/lib/qt6/plugins/kwin/effects/plugins/foloniumoverview.so` |
+| `folonium-overview/` | Compiled gesture overview: continuous focus pointer, persistent overview, quick switch, pinch-out monocle | plugin in `~/.local/lib/qt6/plugins/kwin/effects/plugins/foloniumoverview.so` |
 | `folonium-saver/` | D-Bus saver service (`xyz.vaughanm.folonium`) that stores per-display state and relays overview commands to the tiling script | `~/.local/share/folonium-saver`, D-Bus activated |
 
 `install.sh` builds the compiled overview and copies the script/saver into
@@ -154,35 +154,63 @@ three-finger pinch out toggles monocle for the window under the cursor.
 
 ## Touchpad gesture
 
-One gesture does everything:
+The overview is an explicit interaction state machine: `NORMAL`, `OVERVIEW`
+and `QUICK_SWITCH`, with `WINDOW_PICKUP` / `WINDOW_DROP_PREVIEW` reserved for
+the drag phase.
+
+### Normal
 
 1. **Pinch three fingers in** — level 1: the current desktop's windows ease
    into view, still large and readable.
-2. **Swipe while it is still opening** — quick switch: only a large preview of
-   the candidate window is shown. Directional chips name the window each swipe
-   direction will pick, including windows on other desktops. Releasing focuses
-   it directly without showing the desktop grid.
-3. **Otherwise keep the fingers down and move up/left/right/down** — the
-   selection moves to the spatially neighbouring window. Each ~36 units of
-   travel moves one step; at an edge the selection stays put.
-4. **Pinch in further while still holding** — level 2: all virtual desktops
-   are packed into close cells with their own wallpaper and number. Moving now
-   traverses windows across desktops. Relaxing the pinch returns to level 1.
-5. **Lift the fingers** — the selected window is focused, the overview eases
-   back out, and the pointer jumps to the selected window.
+2. **Swipe before it settles** — quick switch: only one large preview card is
+   shown. Releasing focuses the candidate directly without opening the desktop
+   grid.
+3. **Pinch in further while still holding** — level 2: existing desktops that
+   have windows are packed into close cells with their own wallpaper and
+   number. Empty desktops are left out, apart from the current one when it is
+   empty, which stays for orientation.
+4. **Lift the fingers** — the overview stays open at the level it reached.
+5. **Pinch three fingers out** in normal mode — toggles monocle for the window
+   under the cursor.
+
+### Overview
+
+- **Three-finger swipe** moves a virtual focus pointer over the spatial layout.
+  It consumes the raw gesture delta, smooths the velocity and accelerates the
+  pointer as it moves faster. Selection follows the window nearest the pointer,
+  so diagonal movement selects diagonal windows instead of being locked to four
+  directions.
+- At level 1, a mostly vertical swipe steps to the previous/next existing
+  desktop; horizontal and diagonal swipes move focus between that desktop's
+  windows. At level 2 the pointer moves freely between desktop cells.
+- **Click a window** to select it. **Click the selected window again**, or
+  **pinch out**, to focus it and leave the overview with the pointer moved onto
+  it.
+- **Click empty space** to leave without changing focus.
+- No desktop is created or deleted; only existing desktops are used.
+
+### Quick switch
+
+- One large preview of the candidate window, never the desktop grid.
+- Eight direction chips (`↑ ↓ ← →` and the diagonals) name the window each
+  direction will pick, including windows on other desktops.
+- The same accelerated focus pointer decides the selection, so a diagonal
+  swipe reaches a diagonal window.
+- Release focuses the selected window, switches to its desktop if needed, and
+  warps the pointer to it.
 
 Monocle windows all share the full-screen geometry, so the overview lays them
 out in its own slot grid for the gesture. The real monocle layout is unchanged:
 every window on that desktop is a full-screen window.
 
-Outside the overview gesture, a **three-finger pinch out** toggles monocle for
-the desktop and focuses the window under the cursor.
-
 The overview is drawn by the compiled `folonium-overview` effect. It reads the
-raw touchpad pinch from KWin, so the movement is continuous and does not go
-through InputActions. Only the three-finger pinch entries were removed from
-InputActions so they do not compete; the rest (3-finger horizontal volume/
-alt-tab, 4-finger tab switching, 5-finger tap, taps, holds, etc.) still works.
+raw touchpad pinch and swipe events from KWin, so movement is continuous and
+does not go through InputActions. While the overview is the active full-screen
+effect, InputActions sees `plasma_overview_active` and suppresses the
+three-finger brightness/volume/alt-tab swipes; outside the overview they work
+as before. The four-finger tab gestures, 5-finger tap, taps and holds are
+untouched.
+
 
 `install.sh` also switches Kiri to Plasma mode, disables Plasma's overview
 effect and makes sure the InputActions KWin effect is enabled with the

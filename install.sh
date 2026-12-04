@@ -299,7 +299,7 @@ install_all() {
     fi
     restart_saver
     reload_kwin
-    say "Done. The overview is the pinch-in gesture: keep the fingers down and move to choose, then release."
+    say "Done. Pinch in to open the overview, swipe to move the focus pointer, pinch out or click to focus."
     say "Log out and back in once: KWin loads the compiled overview plugin and its plugin path at login."
 }
 

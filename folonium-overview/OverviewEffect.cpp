@@ -28,12 +28,20 @@ namespace KWin
 namespace
 {
 constexpr int kFingers = 3;
-constexpr qreal kOpenScale = 0.94;        // pinch in this far to show the current desktop
-constexpr qreal kAllDesktopsScale = 0.78; // further pinch-in shows every desktop
-constexpr qreal kBackToDesktopScale = 0.84; // hysteresis when relaxing
-constexpr qreal kMonocleScale = 1.03;     // pinch out (outside the overview) toggles monocle
-constexpr qreal kMoveStep = 36.0;
-constexpr qreal kQuickSwitchProgress = 0.84;
+constexpr qreal kOpenScale = 0.94;           // pinch in this far to show the current desktop
+constexpr qreal kAllDesktopsScale = 0.78;    // further pinch-in shows every populated desktop
+constexpr qreal kBackToDesktopScale = 0.84;  // hysteresis when relaxing
+constexpr qreal kMonocleScale = 1.03;        // pinch out (outside the overview) toggles monocle
+constexpr qreal kExitScale = 1.02;           // pinch out while the overview is open leaves it
+constexpr qreal kQuickSwitchProgress = 0.84; // a swipe before this point is a quick switch
+constexpr qreal kQuickSwitchSwipe = 14.0;    // raw travel that counts as a swipe
+constexpr qreal kPointerTravel = 240.0;      // raw travel that crosses the screen at gain 1
+constexpr qreal kPointerBaseGain = 1.15;
+constexpr qreal kPointerSpeedRef = 7.0;      // raw speed where acceleration starts to bite
+constexpr qreal kPointerMaxBoost = 2.4;
+constexpr qreal kPointerVelocityDecay = 0.68;
+constexpr qreal kSwipeLockDistance = 12.0;
+constexpr qreal kDesktopStep = 42.0;
 constexpr int kAnimationMs = 220;
 
 QRectF screenRectOf(LogicalOutput *screen)
@@ -49,7 +57,7 @@ bool nearlySameRect(const QRectF &a, const QRectF &b)
 
 // Monocle keeps every window at the same full-screen geometry. For the
 // overview we give each one a slot inside `area`, so the stack becomes a
-// spatial structure that the gesture can traverse.
+// spatial structure that the focus pointer can traverse.
 QVector<QRectF> monocleRects(int count, const QRectF &area, qreal gap)
 {
     QVector<QRectF> rects;
@@ -97,6 +105,10 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
         }
         if (m_open) {
             rebuildLayout();
+            if (m_selectedId.isEmpty()) {
+                chooseInitialSelection();
+                anchorPointer();
+            }
         }
     });
     connect(effects, &EffectsHandler::windowAdded, this, [this](EffectWindow *) {
@@ -104,13 +116,28 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
             rebuildLayout();
         }
     });
+    connect(effects, &EffectsHandler::desktopChanged, this, [this](VirtualDesktop *, VirtualDesktop *, EffectWindow *, LogicalOutput *) {
+        if (!m_open || m_level >= 2) {
+            return;
+        }
+        rebuildLayout();
+        if (!m_rects.contains(m_selectedId)) {
+            chooseInitialSelection();
+        }
+        anchorPointer();
+        effects->addRepaintFull();
+    });
     connect(effects, &EffectsHandler::screenLockingChanged, this, [this](bool locked) {
         if (locked) {
             m_gesture = false;
+            m_swipe = false;
             m_monocleGesture = false;
             m_open = false;
+            m_pinchBeganOpen = false;
+            m_pinchExit = false;
             m_animation->stop();
             m_progress = 0;
+            setState(State::Normal);
             Q_EMIT progressChanged();
             Q_EMIT zoomChanged();
             setRunning(false);
@@ -137,6 +164,36 @@ int FoloniumOverviewEffect::requestedEffectChainPosition() const
     return 95;
 }
 
+QString FoloniumOverviewEffect::stateName() const
+{
+    switch (m_state) {
+    case State::Normal:
+        return QStringLiteral("normal");
+    case State::Overview:
+        return QStringLiteral("overview");
+    case State::QuickSwitch:
+        return QStringLiteral("quick-switch");
+    case State::WindowPickup:
+        return QStringLiteral("window-pickup");
+    case State::WindowDropPreview:
+        return QStringLiteral("window-drop-preview");
+    }
+    return QStringLiteral("normal");
+}
+
+void FoloniumOverviewEffect::setState(State state)
+{
+    if (m_state == state) {
+        return;
+    }
+    const bool wasQuick = m_state == State::QuickSwitch;
+    m_state = state;
+    Q_EMIT stateChanged();
+    if (wasQuick != (state == State::QuickSwitch)) {
+        Q_EMIT quickSwitchChanged();
+    }
+}
+
 qreal FoloniumOverviewEffect::zoom() const
 {
     // Level 1 stays large; level 2 is already laid out into desktop cells.
@@ -151,9 +208,11 @@ void FoloniumOverviewEffect::pinchGestureBegin(PointerPinchGestureBeginEvent *ev
     }
     m_gesture = true;
     m_monocleGesture = false;
-    m_move = QPointF();
-    if (isRunning()) {
-        m_open = true;
+    m_pinchBeganOpen = m_state == State::Overview && m_open;
+    m_pinchExit = false;
+    m_swipeAccum = 0.0;
+    m_velocity = QPointF();
+    if (m_open) {
         startProgress(1.0);
     }
 }
@@ -163,49 +222,37 @@ void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *
     if (!m_gesture || m_monocleGesture) {
         return;
     }
-    if (!m_open) {
+
+    if (m_state == State::Normal) {
+        if (event->scale > kMonocleScale) {
+            m_monocleGesture = true;
+            return;
+        }
         if (event->scale < kOpenScale) {
             startOverview();
-        } else if (event->scale > kMonocleScale) {
-            m_monocleGesture = true;
         }
         return;
     }
 
-    // Continuing to pinch in moves from one desktop to every desktop; relaxing
-    // a little returns to the single-desktop level.
-    if (event->scale < kAllDesktopsScale) {
-        setLevel(2);
-    } else if (event->scale > kBackToDesktopScale) {
-        setLevel(1);
+    if (!m_open) {
+        return;
     }
 
-    m_move += event->delta;
-    if (std::hypot(m_move.x(), m_move.y()) < kMoveStep) {
-        return;
+    if (m_state == State::Overview && event->scale > kExitScale) {
+        m_pinchExit = true;
     }
-    int dx = 0;
-    int dy = 0;
-    if (std::abs(m_move.x()) >= std::abs(m_move.y())) {
-        dx = m_move.x() < 0 ? -1 : 1;
-    } else {
-        dy = m_move.y() < 0 ? -1 : 1;
-    }
-    m_move = QPointF();
 
-    if (m_quickSwitch) {
-        quickStep(dx, dy);
-        return;
+    if (m_state != State::QuickSwitch && !m_pinchExit) {
+        // Continuing to pinch in moves from one desktop to every populated
+        // desktop; relaxing a little returns to the single-desktop level.
+        if (event->scale < kAllDesktopsScale) {
+            setLevel(2);
+        } else if (event->scale > kBackToDesktopScale) {
+            setLevel(1);
+        }
     }
-    // A swipe while the overview is still opening is a quick switch, not a
-    // request to show every desktop. Once it has settled, movement navigates
-    // the overview normally.
-    if (m_level == 1 && m_progress < kQuickSwitchProgress) {
-        enterQuickSwitch();
-        quickStep(dx, dy);
-        return;
-    }
-    selectNeighbour(dx, dy);
+
+    moveFocusBy(event->delta, true);
 }
 
 void FoloniumOverviewEffect::pinchGestureEnd(PointerPinchGestureEndEvent *)
@@ -213,14 +260,31 @@ void FoloniumOverviewEffect::pinchGestureEnd(PointerPinchGestureEndEvent *)
     if (!m_gesture) {
         return;
     }
+    const bool wasOpen = m_open;
+    const bool wasQuick = m_state == State::QuickSwitch;
+    const bool exit = m_pinchExit;
     const bool monocle = m_monocleGesture;
+
     m_gesture = false;
     m_monocleGesture = false;
-    m_move = QPointF();
-    if (m_open) {
+    m_pinchExit = false;
+    m_swipeAccum = 0.0;
+    m_velocity = QPointF();
+    m_pinchBeganOpen = false;
+
+    if (!wasOpen) {
+        if (monocle) {
+            toggleMonocleUnderCursor();
+        }
+        return;
+    }
+
+    if (wasQuick || exit) {
         closeOverview(true);
-    } else if (monocle) {
-        toggleMonocleUnderCursor();
+    } else {
+        // A completed pinch-in opens the overview and leaves it open. The
+        // separate three-finger swipes then move focus inside it.
+        persistOverview();
     }
 }
 
@@ -229,11 +293,116 @@ void FoloniumOverviewEffect::pinchGestureCancelled(PointerPinchGestureCancelEven
     if (!m_gesture) {
         return;
     }
+    const bool beganOpen = m_pinchBeganOpen;
     m_gesture = false;
     m_monocleGesture = false;
-    m_move = QPointF();
-    if (m_open) {
-        closeOverview(false);
+    m_pinchExit = false;
+    m_swipeAccum = 0.0;
+    m_velocity = QPointF();
+    m_pinchBeganOpen = false;
+
+    if (!beganOpen) {
+        if (m_open) {
+            closeOverview(false);
+        }
+    } else {
+        persistOverview();
+    }
+}
+
+void FoloniumOverviewEffect::swipeGestureBegin(PointerSwipeGestureBeginEvent *event)
+{
+    if (event->fingerCount != kFingers || effects->isScreenLocked()) {
+        return;
+    }
+    if (m_state != State::Overview || !m_open) {
+        return;
+    }
+    m_swipe = true;
+    m_swipeAxis = 0;
+    m_swipeVector = QPointF();
+    m_swipeAccum = 0.0;
+    m_velocity = QPointF();
+}
+
+void FoloniumOverviewEffect::swipeGestureUpdate(PointerSwipeGestureUpdateEvent *event)
+{
+    if (!m_swipe || !m_open) {
+        return;
+    }
+
+    m_swipeVector += event->delta;
+
+    // Lock the swipe to an axis once it is clearly a swipe. At the single
+    // desktop level a vertical swipe steps between existing desktops; at the
+    // all-desktop level it moves the focus pointer between desktop cells.
+    if (m_swipeAxis == 0) {
+        if (std::hypot(m_swipeVector.x(), m_swipeVector.y()) < kSwipeLockDistance) {
+            return;
+        }
+        const bool vertical = m_level <= 1 &&
+            std::abs(m_swipeVector.y()) > std::abs(m_swipeVector.x()) * 1.5;
+        m_swipeAxis = vertical ? 2 : 1;
+    }
+
+    if (m_swipeAxis == 2) {
+        if (std::abs(m_swipeVector.y()) < kDesktopStep) {
+            return;
+        }
+        switchDesktopBy(m_swipeVector.y() < 0 ? -1 : 1);
+        m_swipeVector = QPointF();
+        return;
+    }
+
+    moveFocusBy(m_swipeVector, false);
+    m_swipeVector = QPointF();
+}
+
+void FoloniumOverviewEffect::swipeGestureEnd(PointerSwipeGestureEndEvent *)
+{
+    m_swipe = false;
+    m_swipeAxis = 0;
+    m_swipeVector = QPointF();
+    m_velocity = QPointF();
+}
+
+void FoloniumOverviewEffect::swipeGestureCancelled(PointerSwipeGestureCancelEvent *)
+{
+    m_swipe = false;
+    m_swipeAxis = 0;
+    m_swipeVector = QPointF();
+    m_velocity = QPointF();
+}
+
+void FoloniumOverviewEffect::selectWindow(const QString &id)
+{
+    if (m_state == State::Normal || !m_open) {
+        return;
+    }
+    if (m_rects.contains(id)) {
+        setSelected(id);
+    }
+}
+
+void FoloniumOverviewEffect::activateWindow(const QString &id)
+{
+    if (m_state == State::Normal) {
+        if (EffectWindow *window = effects->findWindow(QUuid(id))) {
+            effects->activateWindow(window);
+            warpToWindow(window);
+        }
+        return;
+    }
+    if (m_rects.contains(id)) {
+        setSelected(id);
+    }
+    closeOverview(true);
+}
+
+void FoloniumOverviewEffect::exitOverview(bool commit)
+{
+    if (m_state != State::Normal) {
+        closeOverview(commit);
     }
 }
 
@@ -242,35 +411,56 @@ void FoloniumOverviewEffect::startOverview()
     if (m_open) {
         return;
     }
-    m_quickSwitch = false;
     m_quickNeighbours.clear();
     Q_EMIT quickSwitchChanged();
+
     m_level = 1;
     Q_EMIT levelChanged();
     rebuildLayout();
+    if (m_rects.isEmpty()) {
+        // An empty current desktop should still lead somewhere useful. If any
+        // other existing desktop has windows, open straight into the populated
+        // all-desktop view instead of doing nothing.
+        m_level = 2;
+        Q_EMIT levelChanged();
+        rebuildLayout();
+    }
     if (m_rects.isEmpty()) {
         m_level = 0;
         Q_EMIT levelChanged();
         return;
     }
 
-    const QString active = effects->activeWindow() ? effects->activeWindow()->internalId().toString() : QString();
-    m_selectedId = m_rects.contains(active) ? active : m_rects.constBegin().key();
-    Q_EMIT selectedChanged();
+    chooseInitialSelection();
+    anchorPointer();
 
     m_commitOnClose = false;
     if (effects->activeFullScreenEffect() && effects->activeFullScreenEffect() != this) {
         effects->setActiveFullScreenEffect(nullptr);
     }
     m_open = true;
+    setState(State::Overview);
     setRunning(true);
     if (!isRunning()) {
         m_open = false;
+        setState(State::Normal);
         m_level = 0;
         Q_EMIT levelChanged();
         return;
     }
     startProgress(1.0);
+    effects->addRepaintFull();
+}
+
+void FoloniumOverviewEffect::persistOverview()
+{
+    if (!m_open || m_state == State::QuickSwitch) {
+        return;
+    }
+    setState(State::Overview);
+    if (m_progress < 0.999) {
+        startProgress(1.0);
+    }
     effects->addRepaintFull();
 }
 
@@ -282,6 +472,20 @@ void FoloniumOverviewEffect::closeOverview(bool commit)
     m_open = false;
     m_commitOnClose = commit;
     startProgress(0.0);
+}
+
+void FoloniumOverviewEffect::commitSelection()
+{
+    if (m_selectedId.isEmpty()) {
+        return;
+    }
+    if (EffectWindow *window = effects->findWindow(QUuid(m_selectedId))) {
+        if (window->isMinimized()) {
+            window->setMinimized(false);
+        }
+        effects->activateWindow(window);
+        warpToWindow(window);
+    }
 }
 
 void FoloniumOverviewEffect::startProgress(qreal target)
@@ -298,15 +502,14 @@ void FoloniumOverviewEffect::setLevel(int level)
         return;
     }
     m_level = level;
-    m_move = QPointF();
+    m_swipeAccum = 0.0;
     Q_EMIT levelChanged();
     Q_EMIT zoomChanged();
     rebuildLayout();
     if (!m_rects.contains(m_selectedId)) {
-        const QString active = effects->activeWindow() ? effects->activeWindow()->internalId().toString() : QString();
-        m_selectedId = m_rects.contains(active) ? active : (m_rects.isEmpty() ? QString() : m_rects.constBegin().key());
-        Q_EMIT selectedChanged();
+        chooseInitialSelection();
     }
+    anchorPointer();
     effects->addRepaintFull();
 }
 
@@ -322,19 +525,12 @@ void FoloniumOverviewEffect::animationFinished()
         m_progress = 0.0;
         Q_EMIT progressChanged();
         Q_EMIT zoomChanged();
-        if (m_commitOnClose && !m_selectedId.isEmpty()) {
-            if (EffectWindow *window = effects->findWindow(QUuid(m_selectedId))) {
-                if (window->isMinimized()) {
-                    window->setMinimized(false);
-                }
-                effects->activateWindow(window);
-                warpToWindow(window);
-            }
+        if (m_commitOnClose) {
+            commitSelection();
         }
         m_commitOnClose = false;
-        m_quickSwitch = false;
         m_quickNeighbours.clear();
-        Q_EMIT quickSwitchChanged();
+        setState(State::Normal);
         setRunning(false);
         m_level = 0;
         Q_EMIT levelChanged();
@@ -342,6 +538,8 @@ void FoloniumOverviewEffect::animationFinished()
         m_desktopCells.clear();
         m_rects.clear();
         m_selectedId.clear();
+        m_pointer = QPointF();
+        m_velocity = QPointF();
         Q_EMIT layoutChanged();
         Q_EMIT selectedChanged();
     }
@@ -349,7 +547,7 @@ void FoloniumOverviewEffect::animationFinished()
 
 bool FoloniumOverviewEffect::eligible(EffectWindow *window) const
 {
-    if (!window || window->isDeleted() || !window->isVisible() || window->isMinimized()) {
+    if (!window || window->isDeleted() || window->isHidden() || window->isMinimized()) {
         return false;
     }
     if (!window->isOnCurrentActivity()) {
@@ -391,6 +589,13 @@ VirtualDesktop *FoloniumOverviewEffect::desktopFor(EffectWindow *window, const Q
     return desktops.contains(desktop) ? desktop : nullptr;
 }
 
+void FoloniumOverviewEffect::chooseInitialSelection()
+{
+    const QString active = effects->activeWindow() ? effects->activeWindow()->internalId().toString() : QString();
+    m_selectedId = m_rects.contains(active) ? active : (m_rects.isEmpty() ? QString() : m_rects.constBegin().key());
+    Q_EMIT selectedChanged();
+}
+
 void FoloniumOverviewEffect::rebuildLayout()
 {
     const LogicalOutput *activeScreen = effects->activeScreen();
@@ -425,7 +630,17 @@ void FoloniumOverviewEffect::rebuildLayout()
     QHash<QString, QRectF> rects;
 
     if (m_level >= 2) {
-        const int count = desktops.size();
+        // Empty desktops are not useful in an overview and they steal space
+        // from the ones that have windows. Keep the current desktop for
+        // orientation even when it is empty.
+        QList<VirtualDesktop *> populated;
+        for (VirtualDesktop *desktop : desktops) {
+            if (desktop == current || !grouped.value(desktop).isEmpty()) {
+                populated.append(desktop);
+            }
+        }
+
+        const int count = populated.size();
         const int columns = count <= 2 ? std::max(1, count) : (count <= 4 ? 2 : 3);
         const int rows = (count + columns - 1) / columns;
         const qreal gap = 18.0;
@@ -440,8 +655,8 @@ void FoloniumOverviewEffect::rebuildLayout()
         const qreal startX = screen.x() + (screen.width() - totalW) / 2;
         const qreal startY = screen.y() + (screen.height() - totalH) / 2;
 
-        for (int i = 0; i < desktops.size(); ++i) {
-            VirtualDesktop *desktop = desktops[i];
+        for (int i = 0; i < populated.size(); ++i) {
+            VirtualDesktop *desktop = populated[i];
             const int column = i % columns;
             const int row = i / columns;
             const QRectF cell(startX + column * (cellW + gap),
@@ -522,17 +737,116 @@ void FoloniumOverviewEffect::rebuildLayout()
     Q_EMIT layoutChanged();
 }
 
-void FoloniumOverviewEffect::selectNeighbour(int dx, int dy)
+void FoloniumOverviewEffect::anchorPointer()
 {
-    const QString best = neighbourId(dx, dy);
-    if (!best.isEmpty()) {
-        setSelected(best);
+    const LogicalOutput *activeScreen = effects->activeScreen();
+    const QRectF screen = screenRectOf(const_cast<LogicalOutput *>(activeScreen));
+    m_velocity = QPointF();
+    if (m_rects.contains(m_selectedId)) {
+        m_pointer = m_rects.value(m_selectedId).center();
+    } else if (!m_rects.isEmpty()) {
+        m_pointer = m_rects.constBegin().value().center();
+    } else {
+        m_pointer = screen.center();
+    }
+}
+
+void FoloniumOverviewEffect::moveFocusBy(const QPointF &delta, bool allowQuickSwitch)
+{
+    if (!m_open || delta.isNull()) {
+        return;
+    }
+
+    m_swipeAccum += std::hypot(delta.x(), delta.y());
+
+    if (allowQuickSwitch && m_state == State::Overview && m_level <= 1 &&
+            m_progress < kQuickSwitchProgress && m_swipeAccum > kQuickSwitchSwipe) {
+        enterQuickSwitch();
+    }
+
+    // A virtual focus pointer rather than four discrete directions: the raw
+    // gesture delta moves it continuously, so diagonal movement selects a
+    // diagonal neighbour. Velocity is smoothed and used as a speed boost, the
+    // way a pointer accelerates when it is moved quickly.
+    m_velocity = m_velocity * kPointerVelocityDecay + delta * (1.0 - kPointerVelocityDecay);
+    const qreal speed = std::hypot(m_velocity.x(), m_velocity.y());
+    const qreal boost = std::min(speed / kPointerSpeedRef, kPointerMaxBoost);
+
+    const LogicalOutput *activeScreen = effects->activeScreen();
+    const QRectF screen = screenRectOf(const_cast<LogicalOutput *>(activeScreen));
+    if (screen.isValid() && screen.width() > 0) {
+        const qreal gain = screen.width() / kPointerTravel * kPointerBaseGain * (1.0 + boost);
+        m_pointer += delta * gain;
+        m_pointer.setX(std::clamp(m_pointer.x(), screen.left(), screen.right()));
+        m_pointer.setY(std::clamp(m_pointer.y(), screen.top(), screen.bottom()));
+    }
+
+    selectWindowAtPointer();
+}
+
+void FoloniumOverviewEffect::switchDesktopBy(int step)
+{
+    const QList<VirtualDesktop *> desktops = effects->desktops();
+    if (desktops.isEmpty()) {
+        return;
+    }
+    const int index = desktops.indexOf(effects->currentDesktop());
+    if (index < 0) {
+        return;
+    }
+    const int next = std::clamp(index + step, 0, int(desktops.size()) - 1);
+    if (next == index) {
+        return;
+    }
+    effects->setCurrentDesktop(desktops[next]);
+    rebuildLayout();
+    if (!m_rects.contains(m_selectedId)) {
+        chooseInitialSelection();
+    }
+    anchorPointer();
+    Q_EMIT selectedChanged();
+    effects->addRepaintFull();
+}
+
+QString FoloniumOverviewEffect::windowAtPointer() const
+{
+    QString best;
+    qreal bestDistance = std::numeric_limits<qreal>::max();
+    qreal bestArea = std::numeric_limits<qreal>::max();
+
+    for (auto it = m_rects.cbegin(); it != m_rects.cend(); ++it) {
+        const QRectF &rect = it.value();
+        const qreal dx = m_pointer.x() < rect.left()
+            ? rect.left() - m_pointer.x()
+            : (m_pointer.x() > rect.right() ? m_pointer.x() - rect.right() : 0.0);
+        const qreal dy = m_pointer.y() < rect.top()
+            ? rect.top() - m_pointer.y()
+            : (m_pointer.y() > rect.bottom() ? m_pointer.y() - rect.bottom() : 0.0);
+        const qreal distance = std::hypot(dx, dy);
+        const qreal area = rect.width() * rect.height();
+        if (distance < bestDistance - 0.5 || (std::abs(distance - bestDistance) <= 0.5 && area < bestArea)) {
+            bestDistance = distance;
+            bestArea = area;
+            best = it.key();
+        }
+    }
+    return best;
+}
+
+void FoloniumOverviewEffect::selectWindowAtPointer()
+{
+    if (m_rects.isEmpty()) {
+        return;
+    }
+    const QString id = windowAtPointer();
+    if (!id.isEmpty()) {
+        setSelected(id);
     }
 }
 
 QString FoloniumOverviewEffect::neighbourId(int dx, int dy) const
 {
-    if (m_rects.isEmpty()) {
+    if (m_rects.isEmpty() || (dx == 0 && dy == 0)) {
         return QString();
     }
     QString from = m_selectedId;
@@ -540,24 +854,29 @@ QString FoloniumOverviewEffect::neighbourId(int dx, int dy) const
         const QString active = effects->activeWindow() ? effects->activeWindow()->internalId().toString() : QString();
         from = m_rects.contains(active) ? active : m_rects.constBegin().key();
     }
+    const qreal length = std::hypot(qreal(dx), qreal(dy));
+    const QPointF direction(dx / length, dy / length);
     const QPointF current = m_rects.value(from).center();
+
     QString best;
     qreal bestScore = std::numeric_limits<qreal>::max();
     for (auto it = m_rects.cbegin(); it != m_rects.cend(); ++it) {
         if (it.key() == from) {
             continue;
         }
-        const QPointF centre = it.value().center();
-        const qreal primary = dx != 0
-            ? (centre.x() - current.x()) * dx
-            : (centre.y() - current.y()) * dy;
-        if (primary <= 1.0) {
+        const QPointF v = it.value().center() - current;
+        const qreal distance = std::hypot(v.x(), v.y());
+        if (distance < 1.0) {
             continue;
         }
-        const qreal secondary = dx != 0
-            ? std::abs(centre.y() - current.y())
-            : std::abs(centre.x() - current.x());
-        const qreal score = primary + 0.5 * secondary;
+        const qreal cosine = (v.x() * direction.x() + v.y() * direction.y()) / distance;
+        // A generous cone still keeps diagonal candidates distinct from the
+        // cardinal ones while allowing a diagonal swipe to work.
+        if (cosine < 0.18) {
+            continue;
+        }
+        const qreal perpendicular = distance * std::sqrt(std::max(0.0, 1.0 - cosine * cosine));
+        const qreal score = perpendicular * 2.0 + distance * 0.35;
         if (score < bestScore) {
             bestScore = score;
             best = it.key();
@@ -569,7 +888,7 @@ QString FoloniumOverviewEffect::neighbourId(int dx, int dy) const
 void FoloniumOverviewEffect::refreshQuickNeighbours()
 {
     m_quickNeighbours.clear();
-    if (!m_quickSwitch) {
+    if (!quickSwitch()) {
         return;
     }
     const auto add = [this](const QString &direction, int dx, int dy) {
@@ -590,43 +909,34 @@ void FoloniumOverviewEffect::refreshQuickNeighbours()
         info.insert(QStringLiteral("desktop"), desktop);
         m_quickNeighbours.insert(direction, info);
     };
+    add(QStringLiteral("up-left"), -1, -1);
     add(QStringLiteral("up"), 0, -1);
-    add(QStringLiteral("down"), 0, 1);
+    add(QStringLiteral("up-right"), 1, -1);
     add(QStringLiteral("left"), -1, 0);
     add(QStringLiteral("right"), 1, 0);
+    add(QStringLiteral("down-left"), -1, 1);
+    add(QStringLiteral("down"), 0, 1);
+    add(QStringLiteral("down-right"), 1, 1);
 }
 
 void FoloniumOverviewEffect::enterQuickSwitch()
 {
-    if (m_quickSwitch) {
+    if (quickSwitch()) {
         return;
     }
-    m_quickSwitch = true;
-    Q_EMIT quickSwitchChanged();
+    setState(State::QuickSwitch);
 
-    // The quick card is one window, but intent is spatial: use the all-desktop
-    // layout to decide which window lies up/left/right/down from the current
-    // one. The QML quick view hides the desktop cells.
+    // The quick card is one window, but intent is spatial: use the populated
+    // all-desktop layout to decide what the focus pointer can reach. The QML
+    // quick view hides the desktop cells.
     setLevel(2);
 
     const QString active = effects->activeWindow() ? effects->activeWindow()->internalId().toString() : QString();
     m_selectedId = m_rects.contains(active) ? active : (m_rects.isEmpty() ? QString() : m_rects.constBegin().key());
+    anchorPointer();
     refreshQuickNeighbours();
     Q_EMIT selectedChanged();
     effects->addRepaintFull();
-}
-
-void FoloniumOverviewEffect::quickStep(int dx, int dy)
-{
-    const QString best = neighbourId(dx, dy);
-    if (!best.isEmpty()) {
-        setSelected(best);
-    } else {
-        // At an edge: refresh so the hints still describe the available
-        // directions, but do not wrap to an unrelated corner window.
-        refreshQuickNeighbours();
-        Q_EMIT selectedChanged();
-    }
 }
 
 void FoloniumOverviewEffect::setSelected(const QString &id)
