@@ -205,13 +205,15 @@ folonium-overview-settings show
 folonium-overview-settings numbers off   # hide desktop numbers
 folonium-overview-settings titles off    # hide window title/icon bands
 folonium-overview-settings padding 0     # gap around desktop cells, 0..96
+folonium-overview-settings gap 2         # extra gap around each window, 0..32
 ```
 
-Defaults are numbers on, titles on and padding `8`; use `padding 0` to try a
-flush layout. The selection pointer gives small windows more gravity: they are
-easier to acquire and resist being handed over to a much larger neighbour.
-Desktop rims are drawn above the windows so a full-window cell still reads as a
-separate desktop, and title bands hide automatically on very small windows.
+Defaults are numbers on, titles on, padding `8` and window gap `2`; use
+`padding 0` to try a flush desktop layout. Each window also reserves about 2%
+per side, so the selected-window scale stays inside its own space instead of
+overlapping its neighbours. The selection pointer gives small windows more
+gravity: they are easier to acquire and resist being handed over to a much
+larger neighbour. Title bands hide automatically on very small windows.
 
 ## Notes
 

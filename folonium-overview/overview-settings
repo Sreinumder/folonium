@@ -12,6 +12,7 @@ Usage: $(basename "$0") <command> [value]
   numbers on|off     show desktop numbers
   titles on|off      show window title/icon bands
   padding <pixels>   gap around desktop cells (0 .. 96)
+  gap <pixels>       extra gap around each window (0 .. 32)
   show               print the current values
 
 Settings live in kwinrc under [$GROUP].
@@ -48,10 +49,22 @@ case "${1:-}" in
         fi
         write Padding "$value"
         ;;
+    gap)
+        value="${2:-}"
+        case "$value" in
+            ''|*[!0-9]*) echo "gap must be a whole number from 0 to 32" >&2; exit 2 ;;
+        esac
+        if [ "$value" -gt 32 ]; then
+            echo "gap must be a whole number from 0 to 32" >&2
+            exit 2
+        fi
+        write WindowGap "$value"
+        ;;
     show)
         printf 'numbers: %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key ShowDesktopNumbers --default true)"
         printf 'titles:  %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key ShowWindowTitles --default true)"
         printf 'padding: %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key Padding --default 8)"
+        printf 'gap:     %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key WindowGap --default 2)"
         exit 0
         ;;
     -h|--help|help)

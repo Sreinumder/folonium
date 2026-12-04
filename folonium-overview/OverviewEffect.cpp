@@ -169,6 +169,7 @@ void FoloniumOverviewEffect::loadSettings()
     m_showDesktopNumbers = group.readEntry(QStringLiteral("ShowDesktopNumbers"), true);
     m_showWindowTitles = group.readEntry(QStringLiteral("ShowWindowTitles"), true);
     m_padding = std::clamp(group.readEntry(QStringLiteral("Padding"), 8), 0, 96);
+    m_windowGap = std::clamp(group.readEntry(QStringLiteral("WindowGap"), 2), 0, 32);
     Q_EMIT settingsChanged();
 }
 
@@ -616,6 +617,12 @@ void FoloniumOverviewEffect::rebuildLayout()
                 if (mapped.width() <= 0 || mapped.height() <= 0) {
                     continue;
                 }
+                const qreal insetX = std::max(qreal(m_windowGap), mapped.width() * 0.02);
+                const qreal insetY = std::max(qreal(m_windowGap), mapped.height() * 0.02);
+                mapped.adjust(insetX, insetY, -insetX, -insetY);
+                if (mapped.width() <= 0 || mapped.height() <= 0) {
+                    continue;
+                }
                 const QString id = windows[w]->internalId().toString();
                 layout.insert(id, QVariantList{mapped.x(), mapped.y(), mapped.width(), mapped.height()});
                 rects.insert(id, mapped);
@@ -649,9 +656,15 @@ void FoloniumOverviewEffect::rebuildLayout()
             }
             for (int w = 0; w < windows.size() && w < source.size(); ++w) {
                 const QRectF r = source[w];
+                const qreal insetX = std::max(qreal(m_windowGap), r.width() * 0.02);
+                const qreal insetY = std::max(qreal(m_windowGap), r.height() * 0.02);
+                const QRectF inset = r.adjusted(insetX, insetY, -insetX, -insetY);
+                if (inset.width() <= 0 || inset.height() <= 0) {
+                    continue;
+                }
                 const QString id = windows[w]->internalId().toString();
-                layout.insert(id, QVariantList{r.x(), r.y(), r.width(), r.height()});
-                rects.insert(id, r);
+                layout.insert(id, QVariantList{inset.x(), inset.y(), inset.width(), inset.height()});
+                rects.insert(id, inset);
             }
         }
     }

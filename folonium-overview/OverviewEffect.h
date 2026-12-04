@@ -33,6 +33,7 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(bool showDesktopNumbers READ showDesktopNumbers NOTIFY settingsChanged)
     Q_PROPERTY(bool showWindowTitles READ showWindowTitles NOTIFY settingsChanged)
     Q_PROPERTY(int padding READ padding NOTIFY settingsChanged)
+    Q_PROPERTY(int windowGap READ windowGap NOTIFY settingsChanged)
 
 public:
     enum class State {
@@ -60,6 +61,7 @@ public:
     bool showDesktopNumbers() const { return m_showDesktopNumbers; }
     bool showWindowTitles() const { return m_showWindowTitles; }
     int padding() const { return m_padding; }
+    int windowGap() const { return m_windowGap; }
 
     void pinchGestureBegin(PointerPinchGestureBeginEvent *event) override;
     void pinchGestureUpdate(PointerPinchGestureUpdateEvent *event) override;
@@ -106,6 +108,7 @@ private:
     bool m_showDesktopNumbers = true;
     bool m_showWindowTitles = true;
     int m_padding = 0;
+    int m_windowGap = 2;
     int m_level = 0;
     QPointF m_pointer;
     QPointF m_velocity;

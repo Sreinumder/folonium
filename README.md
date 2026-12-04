@@ -80,8 +80,10 @@ Uninstalling:
   - Small windows get extra selection gravity, so they are easier to acquire
     and resist being handed over to a larger neighbour.
   - Desktop numbers and window title/icon bands are shown by default and can be
-    hidden. Padding around the desktop cells is configurable, including `0`.
-    Use `folonium-overview-settings` (`numbers`, `titles`, `padding`, `show`).
+    hidden. Padding around the desktop cells and the gap around each window are
+    configurable, including `0`.
+    Use `folonium-overview-settings` (`numbers`, `titles`, `padding`, `gap`,
+    `show`).
   - The whole scene fades with the gesture, and desktop rims stay above the
     windows so cells remain visually separate.
   - Outside the overview, pinch out to toggle monocle for the window under the
