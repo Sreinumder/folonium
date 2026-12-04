@@ -30,7 +30,6 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(QVariantMap fromLayout READ fromLayout NOTIFY layoutChanged)
     Q_PROPERTY(QVariantMap desktopCells READ desktopCells NOTIFY layoutChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
-    Q_PROPERTY(QString selectedDesktopId READ selectedDesktopId NOTIFY selectedChanged)
     Q_PROPERTY(bool showDesktopNumbers READ showDesktopNumbers NOTIFY settingsChanged)
     Q_PROPERTY(bool showWindowTitles READ showWindowTitles NOTIFY settingsChanged)
     Q_PROPERTY(int padding READ padding NOTIFY settingsChanged)
@@ -58,7 +57,6 @@ public:
     QVariantMap fromLayout() const { return m_fromLayout; }
     QVariantMap desktopCells() const { return m_desktopCells; }
     QString selectedId() const { return m_selectedId; }
-    QString selectedDesktopId() const;
     bool showDesktopNumbers() const { return m_showDesktopNumbers; }
     bool showWindowTitles() const { return m_showWindowTitles; }
     int padding() const { return m_padding; }

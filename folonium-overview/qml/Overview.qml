@@ -214,9 +214,9 @@ Item {
 
             Rectangle {
                 anchors.fill: parent
-                radius: 6
+                radius: Math.min(6, Math.min(tile.width, tile.height) * 0.08)
                 color: "transparent"
-                border.width: 3
+                border.width: Math.max(1.5, Math.min(3, Math.min(tile.width, tile.height) * 0.02))
                 border.color: root.accent
                 opacity: tile.selected ? 1 : 0
             }
@@ -251,36 +251,6 @@ Item {
                         elide: Text.ElideRight
                     }
                 }
-            }
-        }
-    }
-
-    // Cell rims stay above the windows so a full-window cell still reads as a
-    // separate desktop instead of merging with the next one.
-    Repeater {
-        model: KWinComponents.VirtualDesktopModel {}
-
-        delegate: Rectangle {
-            required property QtObject desktop
-
-            readonly property string desktopId: String(desktop.id)
-            readonly property var cell: effect.desktopCells[desktopId]
-            readonly property bool target: desktopId === effect.selectedDesktopId
-
-            visible: cell !== undefined
-            opacity: root.level >= 2 ? 1 : 0
-            x: cell !== undefined ? cell[0] : 0
-            y: cell !== undefined ? cell[1] : 0
-            width: cell !== undefined ? cell[2] : 0
-            height: cell !== undefined ? cell[3] : 0
-            z: 3
-            radius: Math.min(8, root.pad)
-            color: "transparent"
-            border.width: target ? 3 : 0
-            border.color: root.accent
-
-            Behavior on opacity {
-                NumberAnimation { duration: 180; easing.type: Easing.InOutCubic }
             }
         }
     }

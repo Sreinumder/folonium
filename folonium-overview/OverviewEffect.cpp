@@ -42,6 +42,7 @@ constexpr qreal kPointerMaxBoost = 2.4;
 constexpr qreal kPointerVelocityDecay = 0.68;
 constexpr qreal kSmallWindowHold = 1.15;    // resistance when leaving a small window
 constexpr qreal kSmallWindowAcquire = 0.5;  // help entering a small window
+constexpr qreal kState2SmallBias = 1.3;     // extra gravity for small windows in state 2
 constexpr int kAnimationMs = 220;
 constexpr auto kConfigGroup = "Effect-foloniumoverview";
 
@@ -187,19 +188,6 @@ qreal FoloniumOverviewEffect::zoom() const
     // desktop cells.
     const qreal target = m_level >= 2 ? 1.0 : 0.85;
     return 1.0 + (target - 1.0) * std::clamp(m_progress, 0.0, 1.0);
-}
-
-QString FoloniumOverviewEffect::selectedDesktopId() const
-{
-    if (!m_selectedId.isEmpty()) {
-        if (EffectWindow *window = effects->findWindow(QUuid(m_selectedId))) {
-            if (!window->isOnAllDesktops() && !window->desktops().isEmpty() && window->desktops().first()) {
-                return window->desktops().first()->id();
-            }
-        }
-    }
-    VirtualDesktop *current = effects->currentDesktop();
-    return current ? current->id() : QString();
 }
 
 void FoloniumOverviewEffect::pinchGestureBegin(PointerPinchGestureBeginEvent *event)
@@ -746,8 +734,10 @@ QString FoloniumOverviewEffect::windowAtPointer() const
         const qreal areaRatio = maxArea / area;
         const qreal importance = std::clamp(6.0 + 10.0 * (areaRatio - 1.0), 6.0, 48.0);
         const bool current = it.key() == m_selectedId;
-        const qreal rawBonus = importance * (current ? kSmallWindowHold : kSmallWindowAcquire);
-        const qreal sizeCap = std::max(6.0, (current ? 0.9 : 0.6) * std::min(rect.width(), rect.height()));
+        const qreal allDesktopsBias = m_level >= 2 ? kState2SmallBias : 1.0;
+        const qreal rawBonus = importance * (current ? kSmallWindowHold : kSmallWindowAcquire) * allDesktopsBias;
+        const qreal sizeCap = std::max(6.0, (current ? 0.9 : 0.6) *
+                                           std::min(rect.width(), rect.height()) * allDesktopsBias);
         const qreal score = distance - std::min(rawBonus, sizeCap);
 
         if (score < bestScore - 0.01 || (std::abs(score - bestScore) <= 0.01 && area < bestArea)) {
