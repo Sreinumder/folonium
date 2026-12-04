@@ -27,8 +27,10 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(qreal zoom READ zoom NOTIFY zoomChanged)
     Q_PROPERTY(int level READ level NOTIFY levelChanged)
     Q_PROPERTY(QVariantMap layout READ layout NOTIFY layoutChanged)
+    Q_PROPERTY(QVariantMap fromLayout READ fromLayout NOTIFY layoutChanged)
     Q_PROPERTY(QVariantMap desktopCells READ desktopCells NOTIFY layoutChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
+    Q_PROPERTY(QString selectedDesktopId READ selectedDesktopId NOTIFY selectedChanged)
     Q_PROPERTY(bool showDesktopNumbers READ showDesktopNumbers NOTIFY settingsChanged)
     Q_PROPERTY(bool showWindowTitles READ showWindowTitles NOTIFY settingsChanged)
     Q_PROPERTY(int padding READ padding NOTIFY settingsChanged)
@@ -53,8 +55,10 @@ public:
     qreal zoom() const;
     int level() const { return m_level; }
     QVariantMap layout() const { return m_layout; }
+    QVariantMap fromLayout() const { return m_fromLayout; }
     QVariantMap desktopCells() const { return m_desktopCells; }
     QString selectedId() const { return m_selectedId; }
+    QString selectedDesktopId() const;
     bool showDesktopNumbers() const { return m_showDesktopNumbers; }
     bool showWindowTitles() const { return m_showWindowTitles; }
     int padding() const { return m_padding; }
@@ -109,6 +113,7 @@ private:
     QPointF m_velocity;
     qreal m_progress = 0.0;
     QVariantMap m_layout;
+    QVariantMap m_fromLayout;
     QVariantMap m_desktopCells;
     QHash<QString, QRectF> m_rects;
     QString m_selectedId;

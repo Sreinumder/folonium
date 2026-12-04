@@ -133,9 +133,24 @@ Item {
 
             readonly property string id: String(window.internalId)
             readonly property var lr: effect.layout[id]
+            readonly property var startLr: effect.fromLayout[id]
             readonly property bool present: lr !== undefined
             readonly property bool selected: effect.selectedId === id
-            readonly property var shownLr: present ? lr : heldLr
+            readonly property var shownLr: {
+                if (lr === undefined) {
+                    return heldLr;
+                }
+                if (startLr !== undefined && startLr.length >= 4 && root.p < 0.999) {
+                    const t = root.p;
+                    return [
+                        startLr[0] + (lr[0] - startLr[0]) * t,
+                        startLr[1] + (lr[1] - startLr[1]) * t,
+                        startLr[2] + (lr[2] - startLr[2]) * t,
+                        startLr[3] + (lr[3] - startLr[3]) * t
+                    ];
+                }
+                return lr;
+            }
             readonly property real lx: (shownLr !== undefined && shownLr.length >= 4) ? shownLr[0] : 0
             readonly property real ly: (shownLr !== undefined && shownLr.length >= 4) ? shownLr[1] : 0
             readonly property real lw: (shownLr !== undefined && shownLr.length >= 4) ? shownLr[2] : 0
@@ -201,20 +216,9 @@ Item {
                 anchors.fill: parent
                 radius: 6
                 color: "transparent"
-                border.width: 1
-                border.color: Qt.rgba(1, 1, 1, 0.14)
-            }
-
-            Rectangle {
-                anchors.fill: parent
-                radius: 6
-                color: "transparent"
                 border.width: 3
                 border.color: root.accent
                 opacity: tile.selected ? 1 : 0
-                Behavior on opacity {
-                    NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
-                }
             }
 
             Rectangle {
@@ -261,6 +265,7 @@ Item {
 
             readonly property string desktopId: String(desktop.id)
             readonly property var cell: effect.desktopCells[desktopId]
+            readonly property bool target: desktopId === effect.selectedDesktopId
 
             visible: cell !== undefined
             opacity: root.level >= 2 ? 1 : 0
@@ -271,8 +276,8 @@ Item {
             z: 3
             radius: Math.min(8, root.pad)
             color: "transparent"
-            border.width: desktop === root.currentDesktop ? 2 : 1
-            border.color: desktop === root.currentDesktop ? root.accent : Qt.rgba(1, 1, 1, 0.28)
+            border.width: target ? 3 : 0
+            border.color: root.accent
 
             Behavior on opacity {
                 NumberAnimation { duration: 180; easing.type: Easing.InOutCubic }

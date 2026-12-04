@@ -189,6 +189,19 @@ qreal FoloniumOverviewEffect::zoom() const
     return 1.0 + (target - 1.0) * std::clamp(m_progress, 0.0, 1.0);
 }
 
+QString FoloniumOverviewEffect::selectedDesktopId() const
+{
+    if (!m_selectedId.isEmpty()) {
+        if (EffectWindow *window = effects->findWindow(QUuid(m_selectedId))) {
+            if (!window->isOnAllDesktops() && !window->desktops().isEmpty() && window->desktops().first()) {
+                return window->desktops().first()->id();
+            }
+        }
+    }
+    VirtualDesktop *current = effects->currentDesktop();
+    return current ? current->id() : QString();
+}
+
 void FoloniumOverviewEffect::pinchGestureBegin(PointerPinchGestureBeginEvent *event)
 {
     if (event->fingerCount != kFingers || effects->isScreenLocked()) {
@@ -294,6 +307,20 @@ void FoloniumOverviewEffect::startOverview()
     chooseInitialSelection();
     anchorPointer();
 
+    // Remember where every eligible window really is. The QML scene
+    // interpolates from these rects into the overview layout, so both the
+    // single-desktop and direct all-desktop entries zoom out of the real
+    // windows instead of just fading in.
+    m_fromLayout.clear();
+    for (EffectWindow *window : effects->stackingOrder()) {
+        if (!eligible(window)) {
+            continue;
+        }
+        const QRectF rect = rectFor(window);
+        m_fromLayout.insert(window->internalId().toString(),
+                            QVariantList{rect.x(), rect.y(), rect.width(), rect.height()});
+    }
+
     m_commitOnClose = false;
     if (effects->activeFullScreenEffect() && effects->activeFullScreenEffect() != this) {
         effects->setActiveFullScreenEffect(nullptr);
@@ -385,6 +412,12 @@ void FoloniumOverviewEffect::setLevel(int level)
     if (m_level == level) {
         return;
     }
+    // While the overview is still opening, keep the real-window start layout
+    // so the current transition can continue from it. Once settled, level
+    // changes use the normal animated layout transition.
+    if (m_progress >= 0.999) {
+        m_fromLayout.clear();
+    }
     if (level == 1 && m_level >= 2) {
         // A desktop with one window has no useful single-desktop view. Keep
         // the all-desktop state instead of zooming into a lone window.
@@ -431,6 +464,7 @@ void FoloniumOverviewEffect::animationFinished()
         m_level = 0;
         Q_EMIT levelChanged();
         m_layout.clear();
+        m_fromLayout.clear();
         m_desktopCells.clear();
         m_rects.clear();
         m_selectedId.clear();
@@ -497,6 +531,7 @@ void FoloniumOverviewEffect::rebuildLayout()
     const LogicalOutput *activeScreen = effects->activeScreen();
     if (!activeScreen) {
         m_layout.clear();
+        m_fromLayout.clear();
         m_desktopCells.clear();
         m_rects.clear();
         Q_EMIT layoutChanged();
