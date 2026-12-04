@@ -30,7 +30,7 @@ namespace
 constexpr int kFingers = 3;
 constexpr qreal kOpenScale = 0.94;           // pinch in this far to open the overview
 constexpr qreal kAllDesktopsScale = 0.78;    // further pinch-in shows every populated desktop
-constexpr qreal kBackToDesktopScale = 0.87;  // relaxing this far zooms into the selected desktop
+constexpr qreal kBackToDesktopScale = 0.85;  // relaxing this far zooms into the selected desktop
 constexpr qreal kMonocleScale = 1.03;        // pinch out (outside the overview) toggles monocle
 constexpr qreal kPointerTravel = 240.0;      // raw travel that crosses the screen at gain 1
 constexpr qreal kPointerBaseGain = 1.15;
@@ -152,8 +152,9 @@ void FoloniumOverviewEffect::setState(State state)
 
 qreal FoloniumOverviewEffect::zoom() const
 {
-    // Level 1 stays large; level 2 is already laid out into desktop cells.
-    const qreal target = m_level >= 2 ? 1.0 : 0.88;
+    // Level 1 is only slightly zoomed out; level 2 is already laid out into
+    // desktop cells.
+    const qreal target = m_level >= 2 ? 1.0 : 0.85;
     return 1.0 + (target - 1.0) * std::clamp(m_progress, 0.0, 1.0);
 }
 
@@ -479,12 +480,11 @@ void FoloniumOverviewEffect::rebuildLayout()
         const int count = populated.size();
         const int columns = count <= 2 ? std::max(1, count) : (count <= 4 ? 2 : 3);
         const int rows = (count + columns - 1) / columns;
-        const qreal gap = 18.0;
-        const qreal availableW = screen.width() * 0.92;
-        const qreal availableH = screen.height() * 0.86;
+        const qreal gap = 4.0;
+        const qreal availableW = screen.width() * 0.99;
+        const qreal availableH = screen.height() * 0.97;
         qreal cellW = std::min(availableW / std::max(1, columns),
                                availableH / std::max(1, rows) * screen.width() / screen.height());
-        cellW = std::min(cellW, screen.width() * 0.46);
         const qreal cellH = cellW * screen.height() / screen.width();
         const qreal totalW = columns * cellW + (columns - 1) * gap;
         const qreal totalH = rows * cellH + (rows - 1) * gap;

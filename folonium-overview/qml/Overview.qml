@@ -94,16 +94,6 @@ Item {
                 border.width: desktopCell.current ? 2 : 1
                 border.color: desktopCell.current ? root.accent : Qt.rgba(1, 1, 1, 0.28)
             }
-            Text {
-                x: 10
-                y: 8
-                text: desktopCell.desktop.x11DesktopNumber
-                color: "white"
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
-                style: Text.Outline
-                styleColor: Qt.rgba(0, 0, 0, 0.6)
-            }
         }
     }
 
@@ -204,53 +194,7 @@ Item {
                     NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
                 }
             }
-
-            Rectangle {
-                readonly property int bandHeight: Math.min(tile.height, 30)
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: bandHeight
-                opacity: root.p
-                color: Qt.rgba(0, 0, 0, 0.72)
-
-                Row {
-                    anchors.fill: parent
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 8
-                    spacing: 6
-
-                    Kirigami.Icon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 16
-                        height: 16
-                        source: tile.window.icon
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(1, parent.width - 22)
-                        text: tile.window.caption
-                        color: "white"
-                        font.pixelSize: 12
-                        elide: Text.ElideRight
-                    }
-                }
-            }
         }
-    }
-
-    Text {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        anchors.topMargin: 20
-        text: root.level >= 2
-            ? i18nd("kwin_effect_foloniumoverview", "Choose a desktop · relax the pinch to zoom in · release to focus")
-            : i18nd("kwin_effect_foloniumoverview", "Choose a window · pinch further for desktops · release to focus")
-        color: "white"
-        opacity: 0.88 * root.p
-        font.pixelSize: 14
-        style: Text.Outline
-        styleColor: Qt.rgba(0, 0, 0, 0.5)
     }
 
     // This overview is gesture-only.
