@@ -6,7 +6,7 @@
             }
         ],
         "Category": "Window Management",
-        "Description": "A touchpad-driven spatial overview: pinch to open, three-finger swipe an accelerated focus pointer, pinch out or click to focus the selection",
+        "Description": "A touchpad-driven spatial overview: pinch out to all existing desktops, move an accelerated focus pointer, relax the pinch to zoom into a desktop, release to focus",
         "EnabledByDefault": false,
         "License": "MIT",
         "Name": "Folonium Overview",

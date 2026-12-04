@@ -67,18 +67,15 @@ Uninstalling:
     under the cursor.
   - It uses a saver script that saves all the tiling state of each screen and desktop and remembers it. so the state persists even after logout/shutdown.
 - It features a gesture-driven spatial window overview:
-  - Pinch three fingers in to zoom the current desktop's windows out. Releasing
-    leaves the overview open; pinch further while still holding to show the
-    existing desktops that have windows in close cells.
-  - Swipe while it is still opening for a single-window quick switch: eight
-    direction chips show which window each way will focus, including windows on
-    other desktops.
-  - In the overview, three-finger swipes move an accelerated virtual focus
-    pointer over the raw layout, so horizontal, vertical and diagonal movement
-    all select the window in that direction. Vertical swipes step between
-    existing desktops at the single-desktop level.
-  - Click a window to select it; click it again or pinch out to focus it and
-    leave the overview with the pointer moved onto it.
+  - Pinch three fingers in to zoom the current desktop's windows out.
+  - Keep pinching to show the existing desktops that have windows in close
+    cells; empty desktops are left out.
+  - While pinched, an accelerated virtual focus pointer follows the raw gesture
+    delta, so horizontal, vertical and diagonal movement all select a window.
+  - Relax the pinch while pointing at another desktop to zoom back into that
+    desktop and keep the selected window.
+  - Release to focus the selected window and move the pointer onto it. No
+    quick-switch mode and no persistent overview state.
   - Outside the overview, pinch out to toggle monocle for the window under the
     cursor.
   - The gesture reads raw touchpad movement directly in the compiled effect, with
