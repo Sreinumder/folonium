@@ -37,6 +37,7 @@ Local changes and the rule-based work are by
 | --- | --- | --- |
 | `folonium/` | Folonium tiling script (Polonium v1.2.2) plus local changes) | installed copy in `~/.local/share/kwin/scripts/folonium` |
 | `folonium-overview/` | Folonium Overview KWin effect (desktop overview, window drag) | installed copy in `~/.local/share/kwin/effects/foloniumoverview` |
+| `folonium-borders/` | Small compiled KWin effect that paints an accent border around decorated tiled windows | built into `~/.local/lib/qt6/plugins/kwin/effects/plugins` |
 | `folonium-saver/` | D-Bus saver service (`xyz.vaughanm.folonium`) that stores per-display state and relays overview commands to the tiling script | `~/.local/share/folonium-saver`, D-Bus activated |
 
 `install.sh` copies all three into place, so the running setup always matches
@@ -154,6 +155,8 @@ again as soon as the window returns to a normal tiled/floating state.
 
 - **Three-finger horizontal swipe** — focus the previous/next window in the
   current display's tiled order.
+- **Four-finger vertical swipe** — Kiri-style overview: up opens, down closes,
+  with the release velocity carried into the spring.
 - **Three-finger pinch in** — open the overview continuously with the fingers
   (the desktop zooms out). Releasing past halfway leaves it open; releasing
   earlier settles it closed.
@@ -163,11 +166,16 @@ again as soon as the window returns to a normal tiled/floating state.
   direction.
 
 These gestures are KWin handlers, so InputActions must not claim the same
-swipes/pinches. Remove any three-finger horizontal or three-finger pinch
-triggers from `~/.config/inputactions/config.yaml`; the configuration in this
-repo already has those blocks removed. `install.sh` also switches Kiri to
-Plasma mode and disables Plasma's overview effect, both of which register
-competing touchpad handlers.
+swipes/pinches. The InputActions configuration in this repo has the
+three-finger horizontal, three-finger pinch and four-finger vertical blocks
+removed; the rest of InputActions (5-finger tap, taps, holds, etc.) still works.
+`install.sh` also switches Kiri to Plasma mode, disables Plasma's overview
+effect and makes sure the InputActions KWin effect is enabled with the
+`kwin_gesturesEnabled` key.
+
+The compiled `folonium-borders` effect is built by `install.sh` and installed
+under `~/.local/lib/qt6/plugins`. KWin only sees that path after a new login,
+which is also when the overview effect picks up its new QML.
 
 ## Notes
 

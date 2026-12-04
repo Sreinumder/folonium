@@ -65,8 +65,11 @@ Uninstalling:
     Switching focus grows/shrinks that window instead of re-laying out the
     desktop. Borders are hidden in monocle and on fullscreen windows.
   - Touchpad: a three-finger horizontal swipe moves focus between windows;
-    pinch in opens the overview continuously and pinch out closes it and
-    focuses the window under the pointer.
+    four-finger up/down or three-finger pinch in/out opens the overview with a
+    Kiri-style zoom and spring, and closing it focuses the window under the
+    pointer.
+  - A small compiled border effect draws an accent outline around decorated
+    tiled windows. Monocle and fullscreen windows opt out.
   - It uses a saver script that saves all the tiling state of each screen and desktop and remembers it. so the state persists even after logout/shutdown.
 - It features an overview desktop effect which integrate well with the script:
   - You can toggle with a shortcut key.

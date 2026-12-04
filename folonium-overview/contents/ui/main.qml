@@ -58,11 +58,18 @@ KWinComponents.SceneEffect {
     property var mainDelegate: Qt.createComponent("ScreenView.qml?" + Date.now())
     delegate: mainDelegate
 
-    NumberAnimation {
+    // Kiri/niri's overview spring: critically damped and stiff, so a short
+    // flick carries into the release instead of easing out like a fixed
+    // animation. spring is the stiffness, damping is 2 * sqrt(spring) for a
+    // damping ratio of 1.
+    SpringAnimation {
         id: progressAnimation
         target: effect
         property: "openProgress"
-        easing.type: Easing.OutCubic
+        spring: 800
+        damping: 56.5685
+        mass: 1
+        epsilon: 0.0001
         onFinished: {
             effect.settling = false;
             if (effect.openProgress <= 0.001) {
@@ -118,6 +125,24 @@ KWinComponents.SceneEffect {
         onCancelled: effect.pinchEnd()
     }
 
+    // Kiri's overview gesture as well: four-finger vertical swipe. KWin
+    // reports it as 0..1 with velocity from the progress samples, so it uses
+    // the same spring as the pinch.
+    KWinComponents.SwipeGestureHandler {
+        direction: KWinComponents.SwipeGestureHandler.Direction.Up
+        fingerCount: 4
+        onProgressChanged: effect.pinchProgress(-1, progress)
+        onActivated: effect.pinchEnd()
+        onCancelled: effect.pinchEnd()
+    }
+    KWinComponents.SwipeGestureHandler {
+        direction: KWinComponents.SwipeGestureHandler.Direction.Down
+        fingerCount: 4
+        onProgressChanged: effect.pinchProgress(1, progress)
+        onActivated: effect.pinchEnd()
+        onCancelled: effect.pinchEnd()
+    }
+
     Timer {
         id: retryTimer
         interval: 50
@@ -161,7 +186,7 @@ KWinComponents.SceneEffect {
         return true;
     }
 
-    function animateTo(target) {
+    function animateTo(target, velocity) {
         progressAnimation.stop();
         if (target >= 1 && !activated) {
             beginScene();
@@ -178,14 +203,19 @@ KWinComponents.SceneEffect {
             visible = false;
             return;
         }
-        const distance = Math.abs(target - openProgress);
+        if (Math.abs(target - openProgress) < 0.0001) {
+            if (target <= 0.0001) {
+                finishClose();
+            } else {
+                openProgress = 1;
+            }
+            return;
+        }
         settling = true;
-        progressAnimation.from = openProgress;
         progressAnimation.to = target;
-        // A short tap should not feel sluggish, while a half-open scene needs
-        // enough time for the eye to follow it. The velocity from the pinch is
-        // already folded into the target.
-        progressAnimation.duration = Math.max(90, Math.min(280, Math.round(80 + distance * 220)));
+        // QML expresses spring velocity per second; the pinch tracker works in
+        // progress per millisecond.
+        progressAnimation.velocity = Math.max(-80, Math.min(80, (velocity || 0) * 1000));
         progressAnimation.start();
     }
 
@@ -244,7 +274,7 @@ KWinComponents.SceneEffect {
         // A selection pinch always closes into the window under the pointer.
         if (wasSelect) {
             selectOnClose = true;
-            animateTo(0);
+            animateTo(0, velocity);
             return;
         }
         // Project the release the way Kiri does: a short flick keeps moving in
@@ -255,10 +285,10 @@ KWinComponents.SceneEffect {
             // Only select when the user really meant to close, not on an
             // accidental small pinch.
             selectOnClose = value > 0.25;
-            animateTo(0);
+            animateTo(0, velocity);
         } else {
             selectOnClose = false;
-            animateTo(1);
+            animateTo(1, velocity);
         }
     }
 
@@ -285,11 +315,11 @@ KWinComponents.SceneEffect {
 
     function activate() {
         if (activated) {
-            animateTo(1);
+            animateTo(1, 0);
             return;
         }
         beginScene();
-        animateTo(1);
+        animateTo(1, 0);
     }
 
     function deactivate() {
@@ -299,7 +329,7 @@ KWinComponents.SceneEffect {
             return;
         }
         selectOnClose = false;
-        animateTo(0);
+        animateTo(0, 0);
     }
 
     function toggle() {

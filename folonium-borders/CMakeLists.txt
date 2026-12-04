@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.20)
+project(folonium_borders VERSION 0.1 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+set(QT_MAJOR_VERSION 6)
+set(QT_DEFAULT_MAJOR_VERSION 6)
+
+find_package(ECM REQUIRED NO_MODULE)
+set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${ECM_MODULE_PATH} ${ECM_KDE_MODULE_DIR})
+include(KDEInstallDirs)
+include(KDECMakeSettings)
+include(KDECompilerSettings NO_POLICY_SCOPE)
+
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
+find_package(KF6 REQUIRED COMPONENTS Config CoreAddons)
+find_package(KWin REQUIRED COMPONENTS kwineffects)
+find_package(epoxy REQUIRED)
+
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+kcoreaddons_add_plugin(folonium_borders
+    SOURCES BorderEffect.h BorderEffect.cpp main.cpp
+    INSTALL_NAMESPACE "kwin/effects/plugins")
+
+target_link_libraries(folonium_borders PRIVATE
+    KWin::kwin
+    KF6::ConfigCore
+    KF6::CoreAddons
+    Qt6::Gui
+    epoxy::epoxy)

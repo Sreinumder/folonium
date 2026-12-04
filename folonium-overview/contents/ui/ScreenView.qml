@@ -174,6 +174,35 @@ FocusScope {
         }
         return effect.activated ? 1 : 0;
     }
+
+    // The desktop the overview opened from. Its group grows to fill the screen
+    // as progress goes to 0, which is Kiri/niri's zoom-out transition.
+    readonly property var zoomGroup: {
+        const d = root.originDesktop !== null ? root.originDesktop : root.currentDesktop;
+        if (d === null || d === undefined) {
+            return null;
+        }
+        for (let i = 0; i < root.groups.length; i++) {
+            const g = root.groups[i];
+            if (g && g.occupied && g.desktop && g.w > 0 && g.h > 0 &&
+                    g.desktop.x11DesktopNumber === d.x11DesktopNumber) {
+                return g;
+            }
+        }
+        return null;
+    }
+    readonly property real zoomRest: Math.max(0, 1 - Math.min(1, root.openProgress))
+    readonly property real zoomBase: root.zoomGroup !== null
+        ? Math.max(root.screenW / root.zoomGroup.w, root.screenH / root.zoomGroup.h)
+        : 1
+    readonly property real zoomScale: 1 + (root.zoomBase - 1) * root.zoomRest
+    readonly property real zoomX: root.zoomGroup !== null
+        ? -root.zoomGroup.x * root.zoomBase * root.zoomRest
+        : 0
+    readonly property real zoomY: root.zoomGroup !== null
+        ? -root.zoomGroup.y * root.zoomBase * root.zoomRest
+        : 0
+
     Component.onCompleted: Qt.callLater(() => {
         root.ready = true;
         root.rebuildGroups();
@@ -2431,17 +2460,28 @@ FocusScope {
     Item {
         id: panel
         anchors.fill: parent
-        opacity: root.openProgress
-        // A slight zoom makes the scene grow out of the real desktop with the
-        // gesture instead of fading a static picture in.
-        scale: 0.9 + 0.1 * root.openProgress
-        transformOrigin: Item.Center
 
-        // One group per occupied desktop, placed by the packer.
-        Repeater {
-            id: tiles
-            model: KWinComponents.VirtualDesktopModel {}
-            delegate: DesktopTile {}
+        // Kiri's overview zoom, applied to the packed desktop grid only so the
+        // media strip and chips do not fly in with it. At progress 0 the
+        // current desktop's group expands to exactly fill the screen; at 1 it
+        // sits in its packed grid cell. Because the group's own thumbnails are
+        // drawn in real screen coordinates at scale 1, progress 0 looks like the
+        // real desktop instead of a different picture fading in.
+        Item {
+            id: gridLayer
+            width: parent.width
+            height: parent.height
+            x: root.zoomX
+            y: root.zoomY
+            scale: root.zoomScale
+            transformOrigin: Item.TopLeft
+            clip: true
+
+            Repeater {
+                id: tiles
+                model: KWinComponents.VirtualDesktopModel {}
+                delegate: DesktopTile {}
+            }
         }
 
         // Empty desktops only need a number to drop a window on. Each is shaped
@@ -2449,7 +2489,7 @@ FocusScope {
         Row {
             id: chipRow
             visible: root.emptyDesktops.length > 0 && root.chipsShown
-            opacity: root.chipsReady ? 1 : 0
+            opacity: (root.chipsReady ? 1 : 0) * root.openProgress
             scale: root.chipsReady ? 1 : 0.92
             Behavior on opacity {
                 NumberAnimation { duration: 120 }
@@ -2525,6 +2565,7 @@ FocusScope {
             anchors.right: parent.right
             anchors.rightMargin: root.outerPad
             y: root.outerPad
+            opacity: root.openProgress
             spacing: 2 * root.spacing
 
             HoverHandler {
@@ -2827,6 +2868,7 @@ FocusScope {
         Item {
             id: scratchStrip
             visible: root.scratchWindows.length > 0
+            opacity: root.openProgress
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.bottom: parent.bottom
