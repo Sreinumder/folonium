@@ -1,25 +1,15 @@
 {
-    "KPackageStructure": "KWin/Effect",
     "KPlugin": {
         "Authors": [
-            {
-                "Name": "mj0x0"
-            },
             {
                 "Name": "Sreinumder"
             }
         ],
         "Category": "Window Management",
-        "Description": "Folonium desktops: each desktop is tiled the way Folonium tiles it, labeled with its layout, with MPRIS media controls",
+        "Description": "A touchpad-driven window overview: pinch in, keep the fingers down, move to choose a neighbouring window, release to focus it",
         "EnabledByDefault": false,
-        "Id": "foloniumoverview",
-        "License": "GPL-2.0-or-later",
+        "License": "MIT",
         "Name": "Folonium Overview",
-        "Version": "0.2.0"
-    },
-    "X-KDE-ConfigModule": "kcm_kwin4_genericscripted",
-    "X-KDE-Ordering": 60,
-    "X-KWin-Border-Activate": true,
-    "X-Plasma-API": "declarativescript",
-    "X-KDE-PluginKeyword": "foloniumoverview"
+        "Version": "0.2"
+    }
 }

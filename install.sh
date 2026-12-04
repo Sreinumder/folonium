@@ -13,13 +13,13 @@ DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}
 
 SCRIPT_DIR=$DATA/kwin/scripts/folonium
-EFFECT_DIR=$DATA/kwin/effects/foloniumoverview
+OLD_EFFECT_DIR=$DATA/kwin/effects/foloniumoverview
 SAVER_DIR=$DATA/folonium-saver
 SERVICE_FILE=$DATA/dbus-1/services/xyz.vaughanm.folonium.service
 SETTINGS_APP=$DATA/applications/folonium-settings.desktop
 LOCAL_PREFIX=${DATA%/share}
-BORDER_PLUGIN_DIR=$LOCAL_PREFIX/lib/qt6/plugins
-BORDER_BUILD_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/folonium/borders-build
+PLUGIN_DIR=$LOCAL_PREFIX/lib/qt6/plugins
+OVERVIEW_BUILD_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/folonium/overview-build
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -57,16 +57,12 @@ check_sources() {
         "$REPO/folonium/res/main.xml" \
         "$REPO/folonium/res/config.ui" \
         "$REPO/folonium/res/metadata.json" \
+        "$REPO/folonium-overview/CMakeLists.txt" \
         "$REPO/folonium-overview/metadata.json" \
-        "$REPO/folonium-overview/contents/config/main.xml" \
-        "$REPO/folonium-overview/contents/ui/main.qml" \
-        "$REPO/folonium-overview/contents/ui/ScreenView.qml" \
-        "$REPO/folonium-overview/contents/ui/config.ui" \
-        "$REPO/folonium-borders/CMakeLists.txt" \
-        "$REPO/folonium-borders/BorderEffect.h" \
-        "$REPO/folonium-borders/BorderEffect.cpp" \
-        "$REPO/folonium-borders/main.cpp" \
-        "$REPO/folonium-borders/metadata.json" \
+        "$REPO/folonium-overview/OverviewEffect.h" \
+        "$REPO/folonium-overview/OverviewEffect.cpp" \
+        "$REPO/folonium-overview/main.cpp" \
+        "$REPO/folonium-overview/qml/Main.qml" \
         "$REPO/folonium-saver/folonium_saver.py"; do
         [ -f "$f" ] || die "missing $f"
     done
@@ -93,16 +89,6 @@ install_settings_app() {
     say "Installing settings launcher to $SETTINGS_APP"
     install -d -- "$(dirname -- "$SETTINGS_APP")"
     install -m 644 -- "$REPO/folonium/res/folonium-settings.desktop" "$SETTINGS_APP"
-}
-
-install_effect() {
-    say "Installing overview effect to $EFFECT_DIR"
-    rm -rf -- "$EFFECT_DIR"
-    install -d -- "$EFFECT_DIR/contents/config" "$EFFECT_DIR/contents/ui"
-    install -m 644 -- "$REPO/folonium-overview/metadata.json" "$EFFECT_DIR/metadata.json"
-    install -m 644 -- "$REPO/folonium-overview/contents/config/main.xml" "$EFFECT_DIR/contents/config/main.xml"
-    install -m 644 -- "$REPO/folonium-overview/contents/ui/"*.qml "$EFFECT_DIR/contents/ui/"
-    install -m 644 -- "$REPO/folonium-overview/contents/ui/config.ui" "$EFFECT_DIR/contents/ui/config.ui"
 }
 
 install_saver() {
@@ -151,8 +137,6 @@ reload_kwin() {
     qdbus_cmd org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
     qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect foloniumoverview >/dev/null 2>&1 || true
     qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect foloniumoverview >/dev/null 2>&1 || true
-    qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect folonium_borders >/dev/null 2>&1 || true
-    qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect folonium_borders >/dev/null 2>&1 || true
     # The Plasma overview also reacts to touchpad swipes. kiri-mode plasma can
     # bring it back, so make sure it is not the effect holding the gesture.
     qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect overview >/dev/null 2>&1 || true
@@ -222,20 +206,19 @@ clear_folonium_cache() {
     fi
 }
 
-build_border_effect() {
-    local src=$REPO/folonium-borders
-    if [ ! -d "$src" ] || ! command -v cmake >/dev/null 2>&1; then
-        say "Skipping compiled border effect (cmake or sources missing)"
-        return 1
+build_overview_effect() {
+    local src=$REPO/folonium-overview
+    if [ ! -d "$src" ]; then
+        die "missing $src"
     fi
+    command -v cmake >/dev/null 2>&1 || die "cmake is required to build the overview effect"
     if ! pkg-config --exists epoxy 2>/dev/null; then
-        say "Skipping compiled border effect (epoxy development files missing)"
-        return 1
+        die "epoxy development files are required to build the overview effect"
     fi
-    say "Building the Folonium border effect"
-    rm -rf -- "$BORDER_BUILD_DIR"
-    mkdir -p "$BORDER_BUILD_DIR/fake-vulkan/include/vulkan"
-    cat > "$BORDER_BUILD_DIR/fake-vulkan/include/vulkan/vulkan.h" <<'VKEOF'
+    say "Building the Folonium overview effect"
+    rm -rf -- "$OVERVIEW_BUILD_DIR"
+    mkdir -p "$OVERVIEW_BUILD_DIR/fake-vulkan/include/vulkan"
+    cat > "$OVERVIEW_BUILD_DIR/fake-vulkan/include/vulkan/vulkan.h" <<'VKEOF'
 #pragma once
 #define VK_API_VERSION_1_0 0
 #define VK_HEADER_VERSION 363
@@ -251,35 +234,31 @@ VKEOF
     local args=(
         -DCMAKE_BUILD_TYPE=Release
         -DCMAKE_INSTALL_PREFIX="$LOCAL_PREFIX"
-        -DKDE_INSTALL_QTPLUGINDIR="$BORDER_PLUGIN_DIR"
-        -DVulkan_INCLUDE_DIR="$BORDER_BUILD_DIR/fake-vulkan/include"
+        -DKDE_INSTALL_QTPLUGINDIR="$PLUGIN_DIR"
+        -DVulkan_INCLUDE_DIR="$OVERVIEW_BUILD_DIR/fake-vulkan/include"
         -DVulkan_VERSION=1.4.0
     )
     if [ -n "$vulkan_lib" ]; then
         args+=(-DVulkan_LIBRARY="$vulkan_lib")
     fi
-    if ! cmake -S "$src" -B "$BORDER_BUILD_DIR" "${args[@]}" >"$BORDER_BUILD_DIR/configure.log" 2>&1; then
-        say "Border effect configure failed; see $BORDER_BUILD_DIR/configure.log"
-        return 1
+    if ! cmake -S "$src" -B "$OVERVIEW_BUILD_DIR" "${args[@]}" >"$OVERVIEW_BUILD_DIR/configure.log" 2>&1; then
+        die "overview effect configure failed; see $OVERVIEW_BUILD_DIR/configure.log"
     fi
-    if ! cmake --build "$BORDER_BUILD_DIR" -j"$(nproc)" >"$BORDER_BUILD_DIR/build.log" 2>&1; then
-        say "Border effect build failed; see $BORDER_BUILD_DIR/build.log"
-        return 1
+    if ! cmake --build "$OVERVIEW_BUILD_DIR" -j"$(nproc)" >"$OVERVIEW_BUILD_DIR/build.log" 2>&1; then
+        die "overview effect build failed; see $OVERVIEW_BUILD_DIR/build.log"
     fi
-    if ! cmake --install "$BORDER_BUILD_DIR" >"$BORDER_BUILD_DIR/install.log" 2>&1; then
-        say "Border effect install failed; see $BORDER_BUILD_DIR/install.log"
-        return 1
+    if ! cmake --install "$OVERVIEW_BUILD_DIR" >"$OVERVIEW_BUILD_DIR/install.log" 2>&1; then
+        die "overview effect install failed; see $OVERVIEW_BUILD_DIR/install.log"
     fi
+    # KWin only looks in Qt's plugin paths. Make this one visible at login.
     install -d -- "$CONFIG/environment.d" "$CONFIG/plasma-workspace/env"
-    printf 'QT_PLUGIN_PATH=%s\n' "$BORDER_PLUGIN_DIR" >"$CONFIG/environment.d/folonium.conf"
+    printf 'QT_PLUGIN_PATH=%s\n' "$PLUGIN_DIR" >"$CONFIG/environment.d/folonium.conf"
     cat > "$CONFIG/plasma-workspace/env/folonium.sh" <<EOF
 case ":\${QT_PLUGIN_PATH:-}:" in
-    *":$BORDER_PLUGIN_DIR:"*) ;;
-    *) export QT_PLUGIN_PATH="$BORDER_PLUGIN_DIR\${QT_PLUGIN_PATH:+:\$QT_PLUGIN_PATH}" ;;
+    *":$PLUGIN_DIR:"*) ;;
+    *) export QT_PLUGIN_PATH="$PLUGIN_DIR\${QT_PLUGIN_PATH:+:\$QT_PLUGIN_PATH}" ;;
 esac
 EOF
-    set_plugin folonium_bordersEnabled true
-    return 0
 }
 
 install_all() {
@@ -287,10 +266,9 @@ install_all() {
     migrate_from_polonium
     install_script
     install_settings_app
-    install_effect
-    if ! build_border_effect; then
-        set_plugin folonium_bordersEnabled false
-    fi
+    build_overview_effect
+    # The old QML package used the same id; the compiled plugin replaces it.
+    rm -rf -- "$OLD_EFFECT_DIR"
     clear_folonium_cache
     install_saver
     set_plugin foloniumEnabled true
@@ -321,31 +299,29 @@ install_all() {
     fi
     restart_saver
     reload_kwin
-    say "Done. Toggle the overview with Meta+G (KWin shortcut \"Better Overview\")."
-    say "KWin caches effect QML: log out and back in once to load the new touchpad handlers."
+    say "Done. The overview is the pinch-in gesture: keep the fingers down and move to choose, then release."
+    say "Log out and back in once: KWin loads the compiled overview plugin and its plugin path at login."
 }
 
 uninstall_all() {
     say "Disabling Folonium and the overview in kwinrc"
     set_plugin foloniumEnabled false
     set_plugin foloniumoverviewEnabled false
-    set_plugin folonium_bordersEnabled false
 
     if kwin_running; then
         say "Unloading KWin script and effect"
         qdbus_cmd org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript folonium >/dev/null 2>&1 || true
         qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect foloniumoverview >/dev/null 2>&1 || true
-        qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect folonium_borders >/dev/null 2>&1 || true
     fi
 
     say "Stopping saver"
     pkill -f -- "$SAVER_DIR/folonium_saver.py" >/dev/null 2>&1 || true
 
     say "Removing installed files"
-    rm -rf -- "$SCRIPT_DIR" "$EFFECT_DIR" "$SAVER_DIR"
+    rm -rf -- "$SCRIPT_DIR" "$OLD_EFFECT_DIR" "$SAVER_DIR"
     rm -rf -- "${XDG_RUNTIME_DIR:-/tmp}"/folonium-load.* 2>/dev/null || true
     rm -f -- "$SERVICE_FILE" "$SETTINGS_APP"
-    rm -f -- "$BORDER_PLUGIN_DIR/kwin/effects/plugins/folonium_borders.so"
+    rm -f -- "$PLUGIN_DIR/kwin/effects/plugins/foloniumoverview.so"
     rm -f -- "$CONFIG/environment.d/folonium.conf" "$CONFIG/plasma-workspace/env/folonium.sh"
 
     clear_folonium_cache

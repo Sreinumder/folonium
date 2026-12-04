@@ -63,25 +63,15 @@ Uninstalling:
     - Define different sets of config like above.
   - Monocle keeps the normal tiled slots and maximises only the focused window.
     Switching focus grows/shrinks that window instead of re-laying out the
-    desktop. Borders are hidden in monocle and on fullscreen windows.
-  - Touchpad: a three-finger horizontal swipe moves focus between windows;
-    four-finger up/down or three-finger pinch in/out opens the overview with a
-    Kiri-style zoom and spring, and closing it focuses the window under the
-    pointer.
-  - A small compiled border effect draws an accent outline around decorated
-    tiled windows. Monocle and fullscreen windows opt out.
+    desktop.
   - It uses a saver script that saves all the tiling state of each screen and desktop and remembers it. so the state persists even after logout/shutdown.
-- It features an overview desktop effect which integrate well with the script:
-  - You can toggle with a shortcut key.
-  - enable cursor transpose feature to move your cursor to exactly the place where you clicked on or while you toggle the overview.
-  - select with the left click
-  - close with middle click
-  - additional option with right click
-  - drag the windows to another desktop or an empty one with left click drag.
-  - clone a window into another desktop with right click drag.
-  - features multiple media player controller on top right corner.
-    - on left click on the media art. takes you to the desktop and window where the media is playing.
-    - it has seekbar, cycleable speed, play/pause, next/previous
+- It features a single-gesture window overview:
+  - Pinch three fingers in to zoom the current desktop's window structure out.
+  - Keep the fingers down and move up/left/right/down to select a neighbouring
+    window.
+  - Lift the fingers to focus the selected window.
+  - The gesture reads raw touchpad movement directly in the compiled effect, with
+    ease-in/ease-out animation.
 
 
 ## Why "Folonium"
@@ -99,6 +89,5 @@ This repo is a fork; both halves come from other people's work.
 - **[Polonium](https://github.com/zeroxoneafour/polonium)** — the tiling script
   by Vaughan Milliman ([zeroxoneafour](https://github.com/zeroxoneafour)).
   MIT licensed. Everything in `folonium/` builds on it.
-- **Polonium Overview** (the "better overview" effect) — the desktop overview
-  effect by [mj0x0](https://github.com/mj0x0). GPL-2.0-or-later. Everything in
-  `folonium-overview/` builds on it.
+- The gesture overview in `folonium-overview/` is written for Folonium and is
+  not the old Polonium Overview code.

@@ -24,9 +24,8 @@ This repo is a fork; both halves come from other people's work.
 - **[Polonium](https://github.com/zeroxoneafour/polonium)** — the tiling script
   by Vaughan Milliman ([zeroxoneafour](https://github.com/zeroxoneafour)).
   MIT licensed. Everything in `folonium/` builds on it.
-- **Polonium Overview** (the "better overview" effect) — the desktop overview
-  effect by [mj0x0](https://github.com/mj0x0). GPL-2.0-or-later. Everything in
-  `folonium-overview/` builds on it.
+- The gesture overview in `folonium-overview/` is written for Folonium and is
+  not the old Polonium Overview code.
 
 Local changes and the rule-based work are by
 [Sreinumder](https://github.com/Sreinumder).
@@ -36,13 +35,11 @@ Local changes and the rule-based work are by
 | Directory | What it is | Where it is used from |
 | --- | --- | --- |
 | `folonium/` | Folonium tiling script (Polonium v1.2.2) plus local changes) | installed copy in `~/.local/share/kwin/scripts/folonium` |
-| `folonium-overview/` | Folonium Overview KWin effect (desktop overview, window drag) | installed copy in `~/.local/share/kwin/effects/foloniumoverview` |
-| `folonium-borders/` | Small compiled KWin effect that paints an accent border around decorated tiled windows | built into `~/.local/lib/qt6/plugins/kwin/effects/plugins` |
+| `folonium-overview/` | Compiled gesture overview: pinch in, hold and move to choose, release to focus | plugin in `~/.local/lib/qt6/plugins/kwin/effects/plugins/foloniumoverview.so` |
 | `folonium-saver/` | D-Bus saver service (`xyz.vaughanm.folonium`) that stores per-display state and relays overview commands to the tiling script | `~/.local/share/folonium-saver`, D-Bus activated |
 
-`install.sh` copies all three into place, so the running setup always matches
-the working tree. `kpackagetool6 --remove` only deletes the installed copy,
-never this repo.
+`install.sh` builds the compiled overview and copies the script/saver into
+place, so the running setup matches the working tree.
 
 ## Install everything
 
@@ -53,11 +50,14 @@ never this repo.
 ./install.sh uninstall  # keeps ~/.config/folonium/settings.json and kwinrc
 ```
 
-The installer enables both KWin plugins, turns on the D-Bus saver the overview
-needs, restarts the saver service and live-reloads the script and effect. It
-also switches Kiri back to Plasma mode (if `kiri-mode` is installed) and keeps
-Plasma's own overview effect out of the touchpad gesture. Folonium then owns
-the tiling layout and the three-finger gestures.
+The installer builds and installs the compiled overview plugin, enables it,
+turns on the D-Bus saver, restarts the saver service and live-reloads the
+script. It also switches Kiri back to Plasma mode (if `kiri-mode` is installed)
+and keeps Plasma's own overview effect out of the touchpad gesture. Folonium
+then owns the tiling layout and the pinch gesture.
+
+A new login is required once: KWin only scans the user plugin directory at
+startup.
 
 ## Build and install the tiling script by hand
 
@@ -85,20 +85,22 @@ old path until it restarts. A full KWin/Plasma restart is the reliable fix.
 ## Install the overview effect by hand
 
 ```sh
-kpackagetool6 --type KWin/Effect --upgrade folonium-overview   # first time: --install
-qdbus org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect foloniumoverview
-qdbus org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect foloniumoverview
+cmake -S folonium-overview -B /tmp/folonium-overview-build \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
+  -DKDE_INSTALL_QTPLUGINDIR="$HOME/.local/lib/qt6/plugins"
+cmake --build /tmp/folonium-overview-build -j"$(nproc)"
+cmake --install /tmp/folonium-overview-build
 ```
 
-Toggle it with the `Better Overview` shortcut (or the screen edge configured
-in its settings).
+KWin must see `~/.local/lib/qt6/plugins` in `QT_PLUGIN_PATH` at login;
+`install.sh` writes `~/.config/environment.d/folonium.conf` for that.
 
 ## Saver service
 
 `folonium-saver/folonium_saver.py` is started on demand by D-Bus
-(`xyz.vaughanm.folonium`). It stores per-display engine state and carries the
-single pending command (swap/move/focus) from the overview effect to the
-tiling script, which polls it.
+(`xyz.vaughanm.folonium`). It stores per-display engine state so layouts and
+monocle survive logout.
 
 ## Layouts
 
@@ -145,37 +147,31 @@ together — see the next section.
 
 Monocle no longer stacks every window at the same full-screen geometry. The
 desktop keeps its normal tiled slots and only the focused window is maximised.
-Switching focus (shortcut, click, or the three-finger swipe) shrinks the old
+Switching focus (shortcut, click, or the overview gesture) shrinks the old
 window back into its own tile and grows the new one, so leaving monocle is a
-small change rather than a whole re-layout. Borders are hidden while a desktop
-is monocled and for fullscreen windows; the configured border mode applies
-again as soon as the window returns to a normal tiled/floating state.
+small change rather than a whole re-layout.
 
-## Touchpad gestures
+## Touchpad gesture
 
-- **Three-finger horizontal swipe** — focus the previous/next window in the
-  current display's tiled order.
-- **Four-finger vertical swipe** — Kiri-style overview: up opens, down closes,
-  with the release velocity carried into the spring.
-- **Three-finger pinch in** — open the overview continuously with the fingers
-  (the desktop zooms out). Releasing past halfway leaves it open; releasing
-  earlier settles it closed.
-- **Three-finger pinch out** — close the overview. If a window is under the
-  pointer (or selected with the arrow keys), it is focused on its own desktop.
-  Pinching while the overview is already open is a selection gesture in either
-  direction.
+One gesture does everything:
 
-These gestures are KWin handlers, so InputActions must not claim the same
-swipes/pinches. The InputActions configuration in this repo has the
-three-finger horizontal, three-finger pinch and four-finger vertical blocks
-removed; the rest of InputActions (5-finger tap, taps, holds, etc.) still works.
+1. **Pinch three fingers in** — the current desktop's window structure eases
+   into view, zoomed out around the screen centre.
+2. **Keep the fingers down and move up/left/right/down** — the selection moves
+   to the neighbouring window in that direction. Each 42 units of travel moves
+   one step; at the edge the selection stays put.
+3. **Lift the fingers** — the selected window is focused and the overview
+   eases back out.
+
+The overview is drawn by the compiled `folonium-overview` effect. It reads the
+raw touchpad pinch from KWin, so the movement is continuous and does not go
+through InputActions. Only the three-finger pinch entries were removed from
+InputActions so they do not compete; the rest (3-finger horizontal volume/
+alt-tab, 4-finger tab switching, 5-finger tap, taps, holds, etc.) still works.
+
 `install.sh` also switches Kiri to Plasma mode, disables Plasma's overview
 effect and makes sure the InputActions KWin effect is enabled with the
 `kwin_gesturesEnabled` key.
-
-The compiled `folonium-borders` effect is built by `install.sh` and installed
-under `~/.local/lib/qt6/plugins`. KWin only sees that path after a new login,
-which is also when the overview effect picks up its new QML.
 
 ## Notes
 
@@ -192,5 +188,4 @@ which is also when the overview effect picks up its new QML.
   ```
   qdbus org.kde.kglobalaccel /component/kwin org.kde.kglobalaccel.Component.cleanUp
   ```
-- For showing the Playing media in the overview effect. For browsers it is best to install the plasma-integration plugin.
     - Firefox based browser might show two separate media. You should set `media.hardwaremediakeys.enabled` flag to false.
