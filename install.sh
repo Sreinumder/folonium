@@ -204,6 +204,9 @@ PYEOF
 clear_folonium_cache() {
     # Clear folonium saver cache/state only; keep settings.json and kwinrc.
     rm -rf -- "$HOME/.cache/folonium" "$HOME/.cache/folonium-saver" "$HOME/.cache/folonium-saver-state" 2>/dev/null || true
+    # KWin caches compiled QML by URL. Clear it so a rebuilt effect cannot load
+    # an old scene even when the resource path is unchanged.
+    rm -rf -- "${XDG_CACHE_HOME:-$HOME/.cache}/kwin/qmlcache" 2>/dev/null || true
     rm -rf -- "$HOME/.local/share/folonium-saver/cache" "$HOME/.local/share/folonium/cache" 2>/dev/null || true
     # Remove any stray cache files under ~/.config/folonium but keep settings.json
     if [ -d "$HOME/.config/folonium" ]; then

@@ -157,11 +157,13 @@ three-finger pinch out toggles monocle for the window under the cursor.
 One pinch gesture does everything:
 
 1. **Pinch three fingers in** — level 1: the current desktop's windows ease
-   into view, still large and readable.
+   into view, still large and readable. A desktop with a single window jumps
+   straight to level 2 and stays there when the pinch is relaxed.
 2. **Keep pinching in** — level 2: the existing desktops that have windows are
    packed into close cells with their own wallpaper and number. Empty desktops
    are left out, except the current one when it is empty, which stays for
-   orientation.
+   orientation. The whole scene fades with the gesture, so entering and leaving
+   are visible transitions rather than snaps.
 3. **Move while pinched** — an accelerated virtual focus pointer follows the
    raw gesture delta. Selection is the window nearest the pointer, so
    horizontal, vertical and diagonal movement all work.
@@ -203,9 +205,11 @@ folonium-overview-settings titles off    # hide window title/icon bands
 folonium-overview-settings padding 0     # gap around desktop cells, 0..96
 ```
 
-Defaults are numbers on, titles on and padding `0`. The selection pointer also
-gives small windows more gravity: they are easier to acquire and resist being
-handed over to a much larger neighbour.
+Defaults are numbers on, titles on and padding `8`; use `padding 0` to try a
+flush layout. The selection pointer gives small windows more gravity: they are
+easier to acquire and resist being handed over to a much larger neighbour.
+Desktop rims are drawn above the windows so a full-window cell still reads as a
+separate desktop, and title bands hide automatically on very small windows.
 
 ## Notes
 

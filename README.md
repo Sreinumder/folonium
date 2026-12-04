@@ -67,7 +67,8 @@ Uninstalling:
     under the cursor.
   - It uses a saver script that saves all the tiling state of each screen and desktop and remembers it. so the state persists even after logout/shutdown.
 - It features a gesture-driven spatial window overview:
-  - Pinch three fingers in to zoom the current desktop's windows out.
+  - Pinch three fingers in to zoom the current desktop's windows out. A
+    single-window desktop goes straight to the all-desktop state.
   - Keep pinching to show the existing desktops that have windows in close
     cells; empty desktops are left out.
   - While pinched, an accelerated virtual focus pointer follows the raw gesture
@@ -81,6 +82,8 @@ Uninstalling:
   - Desktop numbers and window title/icon bands are shown by default and can be
     hidden. Padding around the desktop cells is configurable, including `0`.
     Use `folonium-overview-settings` (`numbers`, `titles`, `padding`, `show`).
+  - The whole scene fades with the gesture, and desktop rims stay above the
+    windows so cells remain visually separate.
   - Outside the overview, pinch out to toggle monocle for the window under the
     cursor.
   - The gesture reads raw touchpad movement directly in the compiled effect, with

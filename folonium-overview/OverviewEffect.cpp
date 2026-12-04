@@ -157,7 +157,7 @@ void FoloniumOverviewEffect::loadSettings()
     const KConfigGroup group(KSharedConfig::openConfig(), QString::fromLatin1(kConfigGroup));
     m_showDesktopNumbers = group.readEntry(QStringLiteral("ShowDesktopNumbers"), true);
     m_showWindowTitles = group.readEntry(QStringLiteral("ShowWindowTitles"), true);
-    m_padding = std::clamp(group.readEntry(QStringLiteral("Padding"), 0), 0, 96);
+    m_padding = std::clamp(group.readEntry(QStringLiteral("Padding"), 8), 0, 96);
     Q_EMIT settingsChanged();
 }
 
@@ -265,14 +265,16 @@ void FoloniumOverviewEffect::startOverview()
     m_level = 1;
     Q_EMIT levelChanged();
     rebuildLayout();
-    if (m_rects.isEmpty()) {
-        // An empty current desktop should still lead somewhere useful. If any
-        // other existing desktop has windows, open into the populated
-        // all-desktop view instead of doing nothing.
+
+    // A desktop with one window has no useful single-desktop view: go straight
+    // to the all-desktop state. This also covers an empty current desktop when
+    // other existing desktops have windows.
+    if (m_rects.size() <= 1) {
         m_level = 2;
         Q_EMIT levelChanged();
         rebuildLayout();
     }
+
     if (m_rects.isEmpty()) {
         m_level = 0;
         Q_EMIT levelChanged();
@@ -353,12 +355,38 @@ void FoloniumOverviewEffect::switchToSelectedDesktop()
     }
 }
 
+int FoloniumOverviewEffect::desktopWindowCount(VirtualDesktop *desktop) const
+{
+    if (!desktop) {
+        return 0;
+    }
+    const QList<VirtualDesktop *> desktops = effects->desktops();
+    int count = 0;
+    for (EffectWindow *window : effects->stackingOrder()) {
+        if (eligible(window) && desktopFor(window, desktops) == desktop) {
+            ++count;
+        }
+    }
+    return count;
+}
+
 void FoloniumOverviewEffect::setLevel(int level)
 {
     if (m_level == level) {
         return;
     }
     if (level == 1 && m_level >= 2) {
+        // A desktop with one window has no useful single-desktop view. Keep
+        // the all-desktop state instead of zooming into a lone window.
+        VirtualDesktop *target = effects->currentDesktop();
+        if (EffectWindow *window = effects->findWindow(QUuid(m_selectedId))) {
+            if (!window->isOnAllDesktops() && !window->desktops().isEmpty()) {
+                target = window->desktops().first();
+            }
+        }
+        if (desktopWindowCount(target) <= 1) {
+            return;
+        }
         switchToSelectedDesktop();
     }
     m_level = level;
@@ -547,9 +575,13 @@ void FoloniumOverviewEffect::rebuildLayout()
             const qreal scale = cell.width() / screen.width();
             for (int w = 0; w < windows.size() && w < source.size(); ++w) {
                 const QRectF r = source[w];
-                const QRectF mapped(cell.x() + (r.x() - screen.x()) * scale,
-                                    cell.y() + (r.y() - screen.y()) * scale,
-                                    r.width() * scale, r.height() * scale);
+                QRectF mapped(cell.x() + (r.x() - screen.x()) * scale,
+                              cell.y() + (r.y() - screen.y()) * scale,
+                              r.width() * scale, r.height() * scale);
+                mapped = mapped.intersected(cell);
+                if (mapped.width() <= 0 || mapped.height() <= 0) {
+                    continue;
+                }
                 const QString id = windows[w]->internalId().toString();
                 layout.insert(id, QVariantList{mapped.x(), mapped.y(), mapped.width(), mapped.height()});
                 rects.insert(id, mapped);

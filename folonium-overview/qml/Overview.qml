@@ -15,6 +15,10 @@ import org.kde.kwin as KWinComponents
 Item {
     id: root
 
+    // The whole overview fades with the gesture progress, so entering and
+    // leaving the state is always visible instead of snapping on/off.
+    opacity: root.p
+
     readonly property QtObject targetScreen: KWinComponents.SceneView.screen
     readonly property QtObject effect: KWinComponents.SceneView.effect
     readonly property QtObject currentDesktop: KWinComponents.SceneView.currentDesktop
@@ -30,16 +34,30 @@ Item {
     readonly property real p: effect.progress
     readonly property real zoom: effect.zoom
     readonly property int level: effect.level
+    readonly property int pad: effect.padding
     readonly property bool showNumbers: effect.showDesktopNumbers
     readonly property bool showTitles: effect.showWindowTitles
     readonly property bool animateLayout: root.p > 0.99
     readonly property color accent: Kirigami.Theme.highlightColor
 
+    // A single dark backdrop under both levels. It keeps the gaps between
+    // desktop cells calm and makes the transition into/out of the overview
+    // read as one state change.
+    Rectangle {
+        z: -1
+        anchors.fill: parent
+        color: "black"
+    }
+
     // Wallpaper and a dark wash for the single-desktop view. In the all-desktop
     // view each desktop cell draws its own wallpaper instead.
     Item {
         anchors.fill: parent
-        opacity: root.level >= 2 ? 0 : root.p
+        opacity: root.level >= 2 ? 0 : 1
+
+        Behavior on opacity {
+            NumberAnimation { duration: 180; easing.type: Easing.InOutCubic }
+        }
 
         KWinComponents.DesktopBackground {
             anchors.fill: parent
@@ -65,10 +83,9 @@ Item {
 
             readonly property string desktopId: String(desktop.id)
             readonly property var cell: effect.desktopCells[desktopId]
-            readonly property bool current: desktop === root.currentDesktop
 
-            visible: root.level >= 2 && cell !== undefined
-            opacity: visible ? root.p : 0
+            visible: cell !== undefined
+            opacity: (root.level >= 2 && cell !== undefined) ? 1 : 0
             x: cell !== undefined ? cell[0] : 0
             y: cell !== undefined ? cell[1] : 0
             width: cell !== undefined ? cell[2] : 0
@@ -88,24 +105,6 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 color: Qt.rgba(0, 0, 0, 0.48)
-            }
-            Rectangle {
-                anchors.fill: parent
-                radius: 8
-                color: "transparent"
-                border.width: desktopCell.current ? 2 : 1
-                border.color: desktopCell.current ? root.accent : Qt.rgba(1, 1, 1, 0.28)
-            }
-            Text {
-                visible: root.showNumbers
-                x: 10
-                y: 8
-                text: desktopCell.desktop.x11DesktopNumber
-                color: "white"
-                font.pixelSize: 13
-                font.weight: Font.DemiBold
-                style: Text.Outline
-                styleColor: Qt.rgba(0, 0, 0, 0.6)
             }
         }
     }
@@ -130,22 +129,31 @@ Item {
 
             required property QtObject window
 
+            property var heldLr
+
             readonly property string id: String(window.internalId)
             readonly property var lr: effect.layout[id]
+            readonly property bool present: lr !== undefined
             readonly property bool selected: effect.selectedId === id
-            readonly property real lx: (lr !== undefined && lr.length >= 4) ? lr[0] : 0
-            readonly property real ly: (lr !== undefined && lr.length >= 4) ? lr[1] : 0
-            readonly property real lw: (lr !== undefined && lr.length >= 4) ? lr[2] : 0
-            readonly property real lh: (lr !== undefined && lr.length >= 4) ? lr[3] : 1
+            readonly property var shownLr: present ? lr : heldLr
+            readonly property real lx: (shownLr !== undefined && shownLr.length >= 4) ? shownLr[0] : 0
+            readonly property real ly: (shownLr !== undefined && shownLr.length >= 4) ? shownLr[1] : 0
+            readonly property real lw: (shownLr !== undefined && shownLr.length >= 4) ? shownLr[2] : 0
+            readonly property real lh: (shownLr !== undefined && shownLr.length >= 4) ? shownLr[3] : 0
 
-            visible: lr !== undefined && lw > 0 && lh > 0
+            onLrChanged: {
+                if (lr !== undefined) {
+                    heldLr = lr;
+                }
+            }
+
+            visible: shownLr !== undefined && lw > 0 && lh > 0
             x: root.cx + (tile.lx - root.screenX - root.cx) * root.zoom
             y: root.cy + (tile.ly - root.screenY - root.cy) * root.zoom
             width: tile.lw * root.zoom
             height: tile.lh * root.zoom
-            opacity: selected ? 1 : (1 - 0.32 * root.p)
-            scale: selected ? (1 + 0.03 * root.p) : 1
-            transformOrigin: Item.Center
+            opacity: present ? (selected ? 1 : (1 - 0.32 * root.p)) : 0
+            z: selected ? 2 : 1
 
             Behavior on x {
                 enabled: root.animateLayout
@@ -165,9 +173,6 @@ Item {
             }
             Behavior on opacity {
                 NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
-            }
-            Behavior on scale {
-                NumberAnimation { duration: 170; easing.type: Easing.OutCubic }
             }
 
             // Live thumbnail, cover-cropped instead of squashed when the tile
@@ -193,7 +198,6 @@ Item {
                 color: "transparent"
                 border.width: 1
                 border.color: Qt.rgba(1, 1, 1, 0.14)
-                opacity: root.p
             }
 
             Rectangle {
@@ -202,20 +206,19 @@ Item {
                 color: "transparent"
                 border.width: 3
                 border.color: root.accent
-                opacity: tile.selected ? root.p : 0
+                opacity: tile.selected ? 1 : 0
                 Behavior on opacity {
                     NumberAnimation { duration: 140; easing.type: Easing.OutCubic }
                 }
             }
 
             Rectangle {
-                visible: root.showTitles
-                readonly property int bandHeight: Math.min(tile.height, 30)
+                visible: root.showTitles && tile.height >= 42 && tile.width >= 80
+                readonly property int bandHeight: Math.min(28, Math.max(20, Math.round(tile.height * 0.22)))
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 height: bandHeight
-                opacity: root.p
                 color: Qt.rgba(0, 0, 0, 0.72)
 
                 Row {
@@ -239,6 +242,65 @@ Item {
                         elide: Text.ElideRight
                     }
                 }
+            }
+        }
+    }
+
+    // Cell rims stay above the windows so a full-window cell still reads as a
+    // separate desktop instead of merging with the next one.
+    Repeater {
+        model: KWinComponents.VirtualDesktopModel {}
+
+        delegate: Rectangle {
+            required property QtObject desktop
+
+            readonly property string desktopId: String(desktop.id)
+            readonly property var cell: effect.desktopCells[desktopId]
+
+            visible: cell !== undefined
+            opacity: root.level >= 2 ? 1 : 0
+            x: cell !== undefined ? cell[0] : 0
+            y: cell !== undefined ? cell[1] : 0
+            width: cell !== undefined ? cell[2] : 0
+            height: cell !== undefined ? cell[3] : 0
+            z: 3
+            radius: Math.min(8, root.pad)
+            color: "transparent"
+            border.width: desktop === root.currentDesktop ? 2 : 1
+            border.color: desktop === root.currentDesktop ? root.accent : Qt.rgba(1, 1, 1, 0.28)
+
+            Behavior on opacity {
+                NumberAnimation { duration: 180; easing.type: Easing.InOutCubic }
+            }
+        }
+    }
+
+    // Desktop numbers sit above the windows so they stay readable even when a
+    // window fills most of its cell.
+    Repeater {
+        model: KWinComponents.VirtualDesktopModel {}
+
+        delegate: Text {
+            required property QtObject desktop
+
+            readonly property string desktopId: String(desktop.id)
+            readonly property var cell: effect.desktopCells[desktopId]
+
+            visible: root.showNumbers && cell !== undefined &&
+                     cell[2] >= 44 && cell[3] >= 34
+            opacity: root.level >= 2 ? 1 : 0
+            x: cell !== undefined ? cell[0] + 10 : 0
+            y: cell !== undefined ? cell[1] + 8 : 0
+            z: 4
+            text: desktop.x11DesktopNumber
+            color: "white"
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
+            style: Text.Outline
+            styleColor: Qt.rgba(0, 0, 0, 0.6)
+
+            Behavior on opacity {
+                NumberAnimation { duration: 180; easing.type: Easing.InOutCubic }
             }
         }
     }

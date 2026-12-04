@@ -51,7 +51,7 @@ case "${1:-}" in
     show)
         printf 'numbers: %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key ShowDesktopNumbers --default true)"
         printf 'titles:  %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key ShowWindowTitles --default true)"
-        printf 'padding: %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key Padding --default 0)"
+        printf 'padding: %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key Padding --default 8)"
         exit 0
         ;;
     -h|--help|help)
