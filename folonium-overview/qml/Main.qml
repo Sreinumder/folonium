@@ -30,6 +30,7 @@ Item {
     readonly property real p: effect.progress
     readonly property real zoom: effect.zoom
     readonly property int level: effect.level
+    readonly property bool quick: effect.quickSwitch
     readonly property bool animateLayout: root.p > 0.99
     readonly property color accent: Kirigami.Theme.highlightColor
 
@@ -65,7 +66,7 @@ Item {
             readonly property var cell: effect.desktopCells[desktopId]
             readonly property bool current: desktop === root.currentDesktop
 
-            visible: root.level >= 2 && cell !== undefined
+            visible: !root.quick && root.level >= 2 && cell !== undefined
             opacity: visible ? root.p : 0
             x: cell !== undefined ? cell[0] : 0
             y: cell !== undefined ? cell[1] : 0
@@ -112,7 +113,6 @@ Item {
     Repeater {
         model: KWinComponents.WindowFilterModel {
             activity: root.activity
-            desktop: root.level === 1 ? root.currentDesktop : null
             screenName: root.targetScreen.name
             windowModel: KWinComponents.WindowModel {}
             minimizedWindows: false
@@ -136,29 +136,37 @@ Item {
             readonly property real lw: (lr !== undefined && lr.length >= 4) ? lr[2] : 0
             readonly property real lh: (lr !== undefined && lr.length >= 4) ? lr[3] : 1
 
-            visible: lr !== undefined && lw > 0 && lh > 0
-            x: root.cx + (tile.lx - root.screenX - root.cx) * root.zoom
-            y: root.cy + (tile.ly - root.screenY - root.cy) * root.zoom
-            width: tile.lw * root.zoom
-            height: tile.lh * root.zoom
+            readonly property real quickWidth: Math.min(root.screenW * 0.56,
+                root.screenH * 0.72 * window.width / Math.max(1, window.height))
+            readonly property real quickHeight: quickWidth * window.height / Math.max(1, window.width)
+
+            visible: lr !== undefined && lw > 0 && lh > 0 && (!root.quick || selected)
+            x: root.quick && selected
+                ? (root.screenW - quickWidth) / 2
+                : root.cx + (tile.lx - root.screenX - root.cx) * root.zoom
+            y: root.quick && selected
+                ? (root.screenH - quickHeight) / 2
+                : root.cy + (tile.ly - root.screenY - root.cy) * root.zoom
+            width: root.quick && selected ? quickWidth : tile.lw * root.zoom
+            height: root.quick && selected ? quickHeight : tile.lh * root.zoom
             opacity: selected ? 1 : (1 - 0.32 * root.p)
             scale: selected ? (1 + 0.03 * root.p) : 1
             transformOrigin: Item.Center
 
             Behavior on x {
-                enabled: root.animateLayout
+                enabled: root.animateLayout || root.quick
                 NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
             }
             Behavior on y {
-                enabled: root.animateLayout
+                enabled: root.animateLayout || root.quick
                 NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
             }
             Behavior on width {
-                enabled: root.animateLayout
+                enabled: root.animateLayout || root.quick
                 NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
             }
             Behavior on height {
-                enabled: root.animateLayout
+                enabled: root.animateLayout || root.quick
                 NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
             }
             Behavior on opacity {
@@ -244,9 +252,11 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         anchors.topMargin: 20
-        text: root.level >= 2
-            ? i18nd("kwin_effect_foloniumoverview", "Move across desktops · release to focus")
-            : i18nd("kwin_effect_foloniumoverview", "Move to choose · pinch further for desktops")
+        text: root.quick
+            ? i18nd("kwin_effect_foloniumoverview", "Quick switch · release to focus")
+            : (root.level >= 2
+                ? i18nd("kwin_effect_foloniumoverview", "Move across desktops · release to focus")
+                : i18nd("kwin_effect_foloniumoverview", "Move to choose · pinch further for desktops"))
         color: "white"
         opacity: 0.88 * root.p
         font.pixelSize: 14

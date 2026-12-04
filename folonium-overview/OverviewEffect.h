@@ -6,6 +6,7 @@
 #include <input_event_spy.h>
 
 #include <QHash>
+#include <QList>
 #include <QPointF>
 #include <QRectF>
 #include <QString>
@@ -28,6 +29,7 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(QVariantMap layout READ layout NOTIFY layoutChanged)
     Q_PROPERTY(QVariantMap desktopCells READ desktopCells NOTIFY layoutChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
+    Q_PROPERTY(bool quickSwitch READ quickSwitch NOTIFY quickSwitchChanged)
 
 public:
     explicit FoloniumOverviewEffect();
@@ -45,6 +47,7 @@ public:
     QVariantMap layout() const { return m_layout; }
     QVariantMap desktopCells() const { return m_desktopCells; }
     QString selectedId() const { return m_selectedId; }
+    bool quickSwitch() const { return m_quickSwitch; }
 
     void pinchGestureBegin(PointerPinchGestureBeginEvent *event) override;
     void pinchGestureUpdate(PointerPinchGestureUpdateEvent *event) override;
@@ -57,6 +60,7 @@ Q_SIGNALS:
     void levelChanged();
     void layoutChanged();
     void selectedChanged();
+    void quickSwitchChanged();
 
 private:
     void startOverview();
@@ -67,6 +71,9 @@ private:
     void rebuildLayout();
     void selectNeighbour(int dx, int dy);
     void setSelected(const QString &id);
+    void enterQuickSwitch();
+    void quickStep(int dx, int dy);
+    void rebuildQuickOrder();
     void toggleMonocleUnderCursor();
     void warpToWindow(EffectWindow *window);
     bool eligible(EffectWindow *window) const;
@@ -77,6 +84,7 @@ private:
     bool m_open = false;
     bool m_monocleGesture = false;
     bool m_commitOnClose = false;
+    bool m_quickSwitch = false;
     int m_level = 0;
     QPointF m_move;
     qreal m_progress = 0.0;
@@ -84,6 +92,8 @@ private:
     QVariantMap m_desktopCells;
     QHash<QString, QRectF> m_rects;
     QString m_selectedId;
+    QList<QString> m_quickOrder;
+    int m_quickIndex = 0;
     QVariantAnimation *m_animation = nullptr;
 };
 

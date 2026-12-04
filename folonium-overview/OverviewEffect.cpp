@@ -33,6 +33,7 @@ constexpr qreal kAllDesktopsScale = 0.78; // further pinch-in shows every deskto
 constexpr qreal kBackToDesktopScale = 0.84; // hysteresis when relaxing
 constexpr qreal kMonocleScale = 1.03;     // pinch out (outside the overview) toggles monocle
 constexpr qreal kMoveStep = 36.0;
+constexpr qreal kQuickSwitchProgress = 0.84;
 constexpr int kAnimationMs = 220;
 
 QRectF screenRectOf(LogicalOutput *screen)
@@ -191,6 +192,19 @@ void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *
         dy = m_move.y() < 0 ? -1 : 1;
     }
     m_move = QPointF();
+
+    if (m_quickSwitch) {
+        quickStep(dx, dy);
+        return;
+    }
+    // A swipe while the overview is still opening is a quick switch, not a
+    // request to show every desktop. Once it has settled, movement navigates
+    // the overview normally.
+    if (m_level == 1 && m_progress < kQuickSwitchProgress) {
+        enterQuickSwitch();
+        quickStep(dx, dy);
+        return;
+    }
     selectNeighbour(dx, dy);
 }
 
@@ -228,6 +242,8 @@ void FoloniumOverviewEffect::startOverview()
     if (m_open) {
         return;
     }
+    m_quickSwitch = false;
+    Q_EMIT quickSwitchChanged();
     m_level = 1;
     Q_EMIT levelChanged();
     rebuildLayout();
@@ -315,6 +331,10 @@ void FoloniumOverviewEffect::animationFinished()
             }
         }
         m_commitOnClose = false;
+        m_quickSwitch = false;
+        m_quickOrder.clear();
+        m_quickIndex = 0;
+        Q_EMIT quickSwitchChanged();
         setRunning(false);
         m_level = 0;
         Q_EMIT levelChanged();
@@ -538,6 +558,64 @@ void FoloniumOverviewEffect::selectNeighbour(int dx, int dy)
     if (!best.isEmpty()) {
         setSelected(best);
     }
+}
+
+void FoloniumOverviewEffect::rebuildQuickOrder()
+{
+    const QList<VirtualDesktop *> desktops = effects->desktops();
+    QHash<int, QList<EffectWindow *>> byDesktopIndex;
+    for (EffectWindow *window : effects->stackingOrder()) {
+        if (!eligible(window)) {
+            continue;
+        }
+        VirtualDesktop *desktop = desktopFor(window, desktops);
+        if (!desktop) {
+            continue;
+        }
+        byDesktopIndex[desktops.indexOf(desktop)].append(window);
+    }
+    m_quickOrder.clear();
+    QList<int> indexes = byDesktopIndex.keys();
+    std::sort(indexes.begin(), indexes.end());
+    for (int index : indexes) {
+        for (EffectWindow *window : byDesktopIndex.value(index)) {
+            m_quickOrder.append(window->internalId().toString());
+        }
+    }
+}
+
+void FoloniumOverviewEffect::enterQuickSwitch()
+{
+    if (m_quickSwitch) {
+        return;
+    }
+    rebuildQuickOrder();
+    if (m_quickOrder.isEmpty()) {
+        return;
+    }
+    m_quickSwitch = true;
+    Q_EMIT quickSwitchChanged();
+
+    const QString active = effects->activeWindow() ? effects->activeWindow()->internalId().toString() : QString();
+    m_quickIndex = m_quickOrder.indexOf(active);
+    if (m_quickIndex < 0) {
+        m_quickIndex = 0;
+    }
+    m_selectedId = m_quickOrder[m_quickIndex];
+    Q_EMIT selectedChanged();
+    effects->addRepaintFull();
+}
+
+void FoloniumOverviewEffect::quickStep(int dx, int dy)
+{
+    if (!m_quickSwitch || m_quickOrder.isEmpty()) {
+        return;
+    }
+    const int step = dx != 0 ? (dx > 0 ? 1 : -1) : (dy > 0 ? 1 : -1);
+    m_quickIndex = (m_quickIndex + step + m_quickOrder.size()) % m_quickOrder.size();
+    m_selectedId = m_quickOrder[m_quickIndex];
+    Q_EMIT selectedChanged();
+    effects->addRepaintFull();
 }
 
 void FoloniumOverviewEffect::setSelected(const QString &id)
