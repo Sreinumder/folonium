@@ -160,7 +160,20 @@ FocusScope {
     property real mediaAt: 0
 
     property bool ready: false
-    property real openProgress: ready && effect.activated ? 1 : 0
+    // The effect owns a continuous 0..1 progress: a pinch writes it while the
+    // fingers move, and the keyboard/screen-edge toggle animates it. The
+    // overview therefore fades and zooms with the gesture instead of snapping.
+    // Fall back to the old binary state while a running KWin still has the
+    // previous main.qml cached (KWin loads the new one after a restart).
+    property real openProgress: {
+        if (!ready) {
+            return 0;
+        }
+        if (typeof effect.openProgress === "number") {
+            return effect.openProgress;
+        }
+        return effect.activated ? 1 : 0;
+    }
     Component.onCompleted: Qt.callLater(() => {
         root.ready = true;
         root.rebuildGroups();
@@ -1322,6 +1335,38 @@ FocusScope {
         effect.deactivate();
     }
 
+    // Called by the effect when a closing pinch chooses a window. This is the
+    // touchpad equivalent of clicking the preview: the window under the
+    // pointer (or the one arrow keys moved the focus to) is focused on its own
+    // desktop. The effect closes right after this returns.
+    function selectForPinch() {
+        // Prefer the real point under the pointer when the user moved it after
+        // opening. Arrow-key navigation updates cursorWindow instead.
+        const point = Qt.point(root.mouseX, root.mouseY);
+        let window = root.pointerMoved ? root.windowUnderOverviewPoint(point) : root.cursorWindow;
+        let desktop = root.pointerMoved ? root.desktopAt(point) : root.cursorDesktop;
+        if (window !== null && window !== undefined) {
+            if (desktop === null || desktop === undefined) {
+                desktop = (window.desktops && window.desktops.length === 1) ? window.desktops[0] : null;
+            }
+            root.desktopPicked = true;
+            if (desktop !== null && desktop !== undefined) {
+                root.switchTo(desktop);
+            }
+            if (window.minimized) {
+                window.minimized = false;
+            }
+            KWinComponents.Workspace.activeWindow = window;
+            return true;
+        }
+        if (desktop !== null && desktop !== undefined) {
+            root.desktopPicked = true;
+            root.switchTo(desktop);
+            return true;
+        }
+        return false;
+    }
+
     // Move keyboard focus to the nearest DESKTOP (not window) in the given
     // direction, based on desktop positions in the overview. No wrap-around.
     function focusDesktopDirection(dx, dy) {
@@ -1396,7 +1441,57 @@ FocusScope {
         switchTo(desktops[((i + delta) % n + n) % n]);
     }
 
-    // Collect every visible window in the overview together with its center in
+    // Real window under a point in overview coordinates. Used by pinch
+    // selection when the pointer moved after the overview opened.
+    function windowUnderOverviewPoint(p) {
+        const g = root.groupAt(p);
+        if (g === null) {
+            return null;
+        }
+        if (g.mono && g.monoWindows && g.previewRects) {
+            for (let i = 0; i < g.monoWindows.length; i++) {
+                const r = g.previewRects[i];
+                if (r === undefined) {
+                    continue;
+                }
+                const x = g.x + r.x * g.w;
+                const y = g.y + r.y * g.h;
+                if (p.x >= x && p.x < x + r.w * g.w && p.y >= y && p.y < y + r.h * g.h) {
+                    return g.monoWindows[i];
+                }
+            }
+        }
+        const wins = KWinComponents.Workspace.stackingOrder;
+        for (let j = wins.length - 1; j >= 0; j--) {
+            const w = wins[j];
+            if (w.minimized || w.hidden || w.skipPager || w.onScreenDisplay ||
+                    w.notification || w.criticalNotification) {
+                continue;
+            }
+            if (w.output === null || w.output.name !== root.targetScreen.name) {
+                continue;
+            }
+            if (w.desktops.length > 0 && w.desktops.indexOf(g.desktop) === -1) {
+                continue;
+            }
+            if (w.activities.length > 0 && w.activities.indexOf(root.activity) === -1) {
+                continue;
+            }
+            const x = g.x + (w.x - root.screenX) * g.s;
+            const y = g.y + (w.y - root.screenY) * g.s;
+            const ww = w.width * g.s;
+            const hh = w.height * g.s;
+            if (ww <= 0 || hh <= 0) {
+                continue;
+            }
+            if (p.x >= x && p.x < x + ww && p.y >= y && p.y < y + hh) {
+                return w;
+            }
+        }
+        return null;
+    }
+
+    // Collect every visible window in the overview together with its centre in
     // root (screen-local) coordinates, so keyboard navigation can pick the
     // nearest neighbour in a given direction.
     function windowCenters() {
@@ -2219,6 +2314,7 @@ FocusScope {
     // KWin paints nothing beneath a SceneEffect, so the chosen backdrop is drawn here.
     Rectangle {
         anchors.fill: parent
+        opacity: root.openProgress
         color: root.backdropMode === 3 ? root.panelColor : "black"
     }
 
@@ -2236,6 +2332,7 @@ FocusScope {
         // container keeps the thumbnails' z (stacking order) from competing with the panel
         anchors.fill: parent
         visible: root.backdropMode === 1
+        opacity: root.openProgress
         Repeater {
             model: KWinComponents.WindowFilterModel {
                 activity: KWinComponents.Workspace.currentActivity
@@ -2270,6 +2367,7 @@ FocusScope {
         id: wallpaperBg
         anchors.fill: parent
         visible: root.backdropMode === 2
+        opacity: root.openProgress
         KWinComponents.DesktopBackground {
             id: wallpaperSource
             anchors.fill: parent
@@ -2322,6 +2420,7 @@ FocusScope {
     MultiEffect {
         visible: root.backdropBlur
         anchors.fill: parent
+        opacity: root.openProgress
         source: panelBackdrop
         autoPaddingEnabled: false
         blurEnabled: true
@@ -2333,6 +2432,10 @@ FocusScope {
         id: panel
         anchors.fill: parent
         opacity: root.openProgress
+        // A slight zoom makes the scene grow out of the real desktop with the
+        // gesture instead of fading a static picture in.
+        scale: 0.9 + 0.1 * root.openProgress
+        transformOrigin: Item.Center
 
         // One group per occupied desktop, placed by the packer.
         Repeater {

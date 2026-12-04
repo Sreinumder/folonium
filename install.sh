@@ -143,6 +143,12 @@ reload_kwin() {
     qdbus_cmd org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
     qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect foloniumoverview >/dev/null 2>&1 || true
     qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect foloniumoverview >/dev/null 2>&1 || true
+    # The Plasma overview also reacts to touchpad swipes. kiri-mode plasma can
+    # bring it back, so make sure it is not the effect holding the gesture.
+    qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect overview >/dev/null 2>&1 || true
+    # InputActions is the user's manual gesture layer. Kiri's mode switch may
+    # unload it; bring it back so the two gesture sets coexist.
+    qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect kwin_gestures >/dev/null 2>&1 || true
 }
 
 # The rename from Polonium keeps user data: move the old kwinrc groups over
@@ -216,6 +222,20 @@ install_all() {
     install_saver
     set_plugin foloniumEnabled true
     set_plugin foloniumoverviewEnabled true
+    # Folonium owns the three-finger gestures. Kiri registers the same swipe
+    # handlers and switches its own effects in, and Plasma's overview uses a
+    # four-finger swipe, so leave Kiri mode and keep Plasma's overview out of
+    # the way while Folonium is the tiling window manager.
+    if command -v kiri-mode >/dev/null 2>&1; then
+        say "Switching Kiri back to Plasma mode"
+        kiri-mode plasma --no-osd >/dev/null 2>&1 || true
+    fi
+    set_plugin overviewEnabled false
+    set_plugin overview-during-desktop-switchEnabled false
+    # Monocle is a maximise/unmaximise of the focused tile. KWin's maximize
+    # effect is what makes toggling monocle and moving focus read as motion
+    # rather than a jump.
+    set_plugin maximizeEnabled true
     if command -v kwriteconfig6 >/dev/null 2>&1; then
         kwriteconfig6 --file kwinrc --group Script-folonium --key UseDBusSaver true --type bool
     elif command -v kwriteconfig5 >/dev/null 2>&1; then
@@ -224,6 +244,7 @@ install_all() {
     restart_saver
     reload_kwin
     say "Done. Toggle the overview with Meta+G (KWin shortcut \"Better Overview\")."
+    say "KWin caches effect QML: log out and back in once to load the new touchpad handlers."
 }
 
 uninstall_all() {

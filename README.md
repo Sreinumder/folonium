@@ -61,6 +61,12 @@ Uninstalling:
     - toggle floating for active window
     - toggle tiling entirely
     - Define different sets of config like above.
+  - Monocle keeps the normal tiled slots and maximises only the focused window.
+    Switching focus grows/shrinks that window instead of re-laying out the
+    desktop. Borders are hidden in monocle and on fullscreen windows.
+  - Touchpad: a three-finger horizontal swipe moves focus between windows;
+    pinch in opens the overview continuously and pinch out closes it and
+    focuses the window under the pointer.
   - It uses a saver script that saves all the tiling state of each screen and desktop and remembers it. so the state persists even after logout/shutdown.
 - It features an overview desktop effect which integrate well with the script:
   - You can toggle with a shortcut key.

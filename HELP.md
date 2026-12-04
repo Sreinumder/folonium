@@ -53,7 +53,10 @@ never this repo.
 ```
 
 The installer enables both KWin plugins, turns on the D-Bus saver the overview
-needs, restarts the saver service and live-reloads the script and effect.
+needs, restarts the saver service and live-reloads the script and effect. It
+also switches Kiri back to Plasma mode (if `kiri-mode` is installed) and keeps
+Plasma's own overview effect out of the touchpad gesture. Folonium then owns
+the tiling layout and the three-finger gestures.
 
 ## Build and install the tiling script by hand
 
@@ -136,6 +139,35 @@ rotation is applied, so with rotation on the mirror appears vertical on screen.
 
 Note that layouts and ratios are parsed by **separate** fields, not mixed
 together — see the next section.
+
+## Monocle
+
+Monocle no longer stacks every window at the same full-screen geometry. The
+desktop keeps its normal tiled slots and only the focused window is maximised.
+Switching focus (shortcut, click, or the three-finger swipe) shrinks the old
+window back into its own tile and grows the new one, so leaving monocle is a
+small change rather than a whole re-layout. Borders are hidden while a desktop
+is monocled and for fullscreen windows; the configured border mode applies
+again as soon as the window returns to a normal tiled/floating state.
+
+## Touchpad gestures
+
+- **Three-finger horizontal swipe** — focus the previous/next window in the
+  current display's tiled order.
+- **Three-finger pinch in** — open the overview continuously with the fingers
+  (the desktop zooms out). Releasing past halfway leaves it open; releasing
+  earlier settles it closed.
+- **Three-finger pinch out** — close the overview. If a window is under the
+  pointer (or selected with the arrow keys), it is focused on its own desktop.
+  Pinching while the overview is already open is a selection gesture in either
+  direction.
+
+These gestures are KWin handlers, so InputActions must not claim the same
+swipes/pinches. Remove any three-finger horizontal or three-finger pinch
+triggers from `~/.config/inputactions/config.yaml`; the configuration in this
+repo already has those blocks removed. `install.sh` also switches Kiri to
+Plasma mode and disables Plasma's overview effect, both of which register
+competing touchpad handlers.
 
 ## Notes
 
