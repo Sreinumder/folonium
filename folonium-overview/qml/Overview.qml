@@ -52,7 +52,15 @@ Item {
     // view each desktop cell draws its own wallpaper instead.
     Item {
         anchors.fill: parent
-        opacity: root.level >= 2 ? (1 - root.p) : 1
+        opacity: root.level === 1 ? 1 : (root.level === 2 ? 1 - root.p : 0)
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 240
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.layoutCurve
+            }
+        }
 
         KWinComponents.DesktopBackground {
             anchors.fill: parent
@@ -80,12 +88,20 @@ Item {
             readonly property var cell: effect.desktopCells[desktopId]
 
             visible: cell !== undefined
-            opacity: (root.level >= 2 && cell !== undefined) ? root.p : 0
+            opacity: (root.level === 2 && cell !== undefined) ? root.p : 0
             x: cell !== undefined ? cell[0] : 0
             y: cell !== undefined ? cell[1] : 0
             width: cell !== undefined ? cell[2] : 0
             height: cell !== undefined ? cell[3] : 0
             clip: true
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
+            }
 
             KWinComponents.DesktopBackground {
                 anchors.fill: parent
@@ -100,11 +116,49 @@ Item {
         }
     }
 
+    // Activity cells at the deepest zoom.
+    Repeater {
+        model: effect.activityList
+
+        delegate: Item {
+            required property var modelData
+
+            readonly property string activityId: String(modelData.id)
+            readonly property var cell: effect.activityCells[activityId]
+
+            visible: cell !== undefined
+            opacity: (root.level >= 3 && cell !== undefined) ? 1 : 0
+            x: cell !== undefined ? cell[0] : 0
+            y: cell !== undefined ? cell[1] : 0
+            width: cell !== undefined ? cell[2] : 0
+            height: cell !== undefined ? cell[3] : 0
+            clip: true
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
+            }
+
+            KWinComponents.DesktopBackground {
+                anchors.fill: parent
+                activity: modelData.id
+                desktop: root.currentDesktop
+                outputName: root.targetScreen.name
+            }
+            Rectangle {
+                anchors.fill: parent
+                color: Qt.rgba(0, 0, 0, 0.48)
+            }
+        }
+    }
+
     // Windows. At level 1 only the current desktop is in the model; at level 2
     // every desktop is, and the C++ layout maps each window into its cell.
     Repeater {
         model: KWinComponents.WindowFilterModel {
-            activity: root.activity
             screenName: root.targetScreen.name
             windowModel: KWinComponents.WindowModel {}
             minimizedWindows: false
@@ -277,7 +331,7 @@ Item {
 
             visible: root.showNumbers && cell !== undefined &&
                      cell[2] >= 44 && cell[3] >= 34
-            opacity: root.level >= 2 ? root.p : 0
+            opacity: root.level === 2 ? root.p : 0
             x: cell !== undefined ? cell[0] + 10 : 0
             y: cell !== undefined ? cell[1] + 8 : 0
             z: 4
@@ -287,6 +341,37 @@ Item {
             font.weight: Font.DemiBold
             style: Text.Outline
             styleColor: Qt.rgba(0, 0, 0, 0.6)
+        }
+    }
+
+    // Activity names above the activity cells.
+    Repeater {
+        model: effect.activityList
+
+        delegate: Text {
+            required property var modelData
+
+            readonly property var cell: effect.activityCells[String(modelData.id)]
+
+            visible: cell !== undefined && cell[2] >= 80 && cell[3] >= 34
+            opacity: root.level >= 3 ? 1 : 0
+            x: cell !== undefined ? cell[0] + 12 : 0
+            y: cell !== undefined ? cell[1] + 9 : 0
+            z: 4
+            text: modelData.name
+            color: modelData.current ? root.accent : "white"
+            font.pixelSize: 14
+            font.weight: Font.DemiBold
+            style: Text.Outline
+            styleColor: Qt.rgba(0, 0, 0, 0.65)
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
+            }
         }
     }
 

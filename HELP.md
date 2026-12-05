@@ -167,6 +167,9 @@ One pinch gesture does everything:
    are left out, except the current one when it is empty, which stays for
    orientation. The real windows themselves shrink into the overview; there is
    no black fade frame in either direction.
+3. **Pinch in further** — level 3: Plasma activities are packed into cells.
+   Each cell shows the current desktop's windows for that activity. The current
+   activity is highlighted by its name colour.
 3. **Move while pinched** — an accelerated virtual focus pointer follows the
    raw gesture delta. Selection is the window nearest the pointer, so
    horizontal, vertical and diagonal movement all work.

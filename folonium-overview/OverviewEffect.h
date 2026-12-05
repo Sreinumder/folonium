@@ -5,6 +5,8 @@
 #include <effect/quickeffect.h>
 #include <input_event_spy.h>
 
+#include <PlasmaActivities/Consumer>
+
 #include <QHash>
 #include <QList>
 #include <QPointF>
@@ -29,6 +31,8 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(QVariantMap layout READ layout NOTIFY layoutChanged)
     Q_PROPERTY(QVariantMap fromLayout READ fromLayout NOTIFY layoutChanged)
     Q_PROPERTY(QVariantMap desktopCells READ desktopCells NOTIFY layoutChanged)
+    Q_PROPERTY(QVariantMap activityCells READ activityCells NOTIFY layoutChanged)
+    Q_PROPERTY(QVariantList activityList READ activityList NOTIFY layoutChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
     Q_PROPERTY(bool showDesktopNumbers READ showDesktopNumbers NOTIFY settingsChanged)
     Q_PROPERTY(bool showWindowTitles READ showWindowTitles NOTIFY settingsChanged)
@@ -57,6 +61,8 @@ public:
     QVariantMap layout() const { return m_layout; }
     QVariantMap fromLayout() const { return m_fromLayout; }
     QVariantMap desktopCells() const { return m_desktopCells; }
+    QVariantMap activityCells() const { return m_activityCells; }
+    QVariantList activityList() const { return m_activityList; }
     QString selectedId() const { return m_selectedId; }
     bool showDesktopNumbers() const { return m_showDesktopNumbers; }
     bool showWindowTitles() const { return m_showWindowTitles; }
@@ -101,7 +107,7 @@ private:
     void setSelected(const QString &id);
     void toggleMonocleUnderCursor();
     void warpToWindow(EffectWindow *window);
-    bool eligible(EffectWindow *window) const;
+    bool eligible(EffectWindow *window, bool anyActivity = false) const;
     QRectF rectFor(EffectWindow *window) const;
     VirtualDesktop *desktopFor(EffectWindow *window, const QList<VirtualDesktop *> &desktops) const;
 
@@ -124,6 +130,9 @@ private:
     QVariantMap m_layout;
     QVariantMap m_fromLayout;
     QVariantMap m_desktopCells;
+    QVariantMap m_activityCells;
+    QVariantList m_activityList;
+    KActivities::Consumer m_activityConsumer;
     QHash<QString, QRectF> m_rects;
     QString m_selectedId;
     QVariantAnimation *m_animation = nullptr;

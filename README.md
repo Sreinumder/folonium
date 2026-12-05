@@ -71,6 +71,8 @@ Uninstalling:
     single-window desktop goes straight to the all-desktop state.
   - Keep pinching to show the existing desktops that have windows in close
     cells; empty desktops are left out.
+  - Pinch further to show Plasma activities as cells, with that activity's
+    current-desktop windows.
   - While pinched, an accelerated virtual focus pointer follows the raw gesture
     delta, so horizontal, vertical and diagonal movement all select a window.
   - Relax the pinch while pointing at another desktop to zoom back into that

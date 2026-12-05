@@ -19,6 +19,7 @@ include(KDECompilerSettings NO_POLICY_SCOPE)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Quick Qml)
 find_package(KF6 REQUIRED COMPONENTS Config CoreAddons)
+find_package(PlasmaActivities REQUIRED)
 find_package(KWin REQUIRED COMPONENTS kwineffects)
 find_package(epoxy REQUIRED)
 
@@ -36,6 +37,7 @@ target_link_libraries(foloniumoverview PRIVATE
     KWin::kwin
     KF6::ConfigCore
     KF6::CoreAddons
+    Plasma::Activities
     Qt6::Gui
     Qt6::Quick
     Qt6::Qml
