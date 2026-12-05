@@ -39,6 +39,8 @@ constexpr qreal kProgressFull = 0.86;        // this pinch scale gives a fully o
 constexpr qreal kAllDesktopsScale = 0.80;    // below this pinch scale, show every populated desktop
 constexpr qreal kBackToDesktopScale = 0.84;  // relaxing above this zooms into the selected desktop
 constexpr qreal kCommitProgress = 0.12;      // release below this is a cancel
+constexpr qreal kSnapProgress = 0.15;        // once past this, settle fully into state 1
+constexpr qreal kZoomInDelta = 0.008;        // relax this much from the minimum to zoom in
 constexpr qreal kMonocleScale = 1.03;        // pinch out (outside the overview) toggles monocle
 constexpr qreal kPointerTravel = 240.0;      // raw travel that crosses the screen at gain 1
 constexpr qreal kPointerBaseGain = 1.15;
@@ -245,6 +247,9 @@ void FoloniumOverviewEffect::pinchGestureBegin(PointerPinchGestureBeginEvent *ev
     m_gesture = true;
     m_monocleGesture = false;
     m_gestureBlocked = false;
+    m_progressSettled = false;
+    m_zoomInLatched = false;
+    m_minScale = 1.0;
     m_velocity = QPointF();
 }
 
@@ -266,23 +271,45 @@ void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *
         if (!m_open) {
             startOverview(progress);
         }
-        return;
+        if (!m_open) {
+            return;
+        }
     }
 
     if (!m_open) {
         return;
     }
 
-    if (event->scale < kAllDesktopsScale) {
-        setLevel(2);
-    } else if (m_level >= 2 && event->scale > kBackToDesktopScale) {
-        // Relaxing the pinch zooms back into the desktop the focus pointer is
-        // on, keeping the selected window. Continue moving to pick another
-        // window on that desktop, then release.
-        setLevel(1);
+    m_minScale = std::min(m_minScale, event->scale);
+
+    if (!m_zoomInLatched) {
+        if (event->scale < kAllDesktopsScale) {
+            setLevel(2);
+        } else if (m_level >= 2 && event->scale > kBackToDesktopScale &&
+                   event->scale > m_minScale + kZoomInDelta) {
+            // Relaxing the pinch zooms back into the desktop the focus pointer
+            // is on, keeping the selected window. Latch it: zooming in is a
+            // one-way move for the rest of this gesture.
+            setLevel(1);
+            m_zoomInLatched = true;
+            if (!m_progressSettled || m_progress < 0.999) {
+                m_progressSettled = true;
+                startProgress(1.0);
+            }
+        }
     }
 
-    setProgress(progressForScale(event->scale));
+    if (!m_progressSettled) {
+        const qreal progress = progressForScale(event->scale);
+        setProgress(progress);
+        if (progress >= kSnapProgress) {
+            // A small pinch is enough; settle the rest of the zoom-out so the
+            // user does not have to hold an exact pinch distance.
+            m_progressSettled = true;
+            startProgress(1.0);
+        }
+    }
+
     moveFocusBy(event->delta);
 }
 
@@ -299,10 +326,18 @@ void FoloniumOverviewEffect::pinchGestureEnd(PointerPinchGestureEndEvent *)
     m_velocity = QPointF();
 
     if (wasOpen) {
+        if (commit) {
+            // Play the exit animation on the selected window's desktop, not
+            // the desktop the gesture started from.
+            switchToSelectedDesktop();
+            captureRealLayout();
+        }
         closeOverview(commit);
     } else if (monocle) {
         toggleMonocleUnderCursor();
     }
+    m_progressSettled = false;
+    m_zoomInLatched = false;
 }
 
 void FoloniumOverviewEffect::pinchGestureCancelled(PointerPinchGestureCancelEvent *)
@@ -312,6 +347,8 @@ void FoloniumOverviewEffect::pinchGestureCancelled(PointerPinchGestureCancelEven
     }
     m_gesture = false;
     m_monocleGesture = false;
+    m_progressSettled = false;
+    m_zoomInLatched = false;
     m_velocity = QPointF();
     if (m_open) {
         closeOverview(false);
@@ -461,38 +498,14 @@ void FoloniumOverviewEffect::switchToSelectedDesktop()
     }
 }
 
-int FoloniumOverviewEffect::desktopWindowCount(VirtualDesktop *desktop) const
-{
-    if (!desktop) {
-        return 0;
-    }
-    const QList<VirtualDesktop *> desktops = effects->desktops();
-    int count = 0;
-    for (EffectWindow *window : effects->stackingOrder()) {
-        if (eligible(window) && desktopFor(window, desktops) == desktop) {
-            ++count;
-        }
-    }
-    return count;
-}
-
 void FoloniumOverviewEffect::setLevel(int level)
 {
     if (m_level == level) {
         return;
     }
     if (level == 1 && m_level >= 2) {
-        // A desktop with one window has no useful single-desktop view. Keep
-        // the all-desktop state instead of zooming into a lone window.
-        VirtualDesktop *target = effects->currentDesktop();
-        if (EffectWindow *window = effects->findWindow(QUuid(m_selectedId))) {
-            if (!window->isOnAllDesktops() && !window->desktops().isEmpty()) {
-                target = window->desktops().first();
-            }
-        }
-        if (desktopWindowCount(target) <= 1) {
-            return;
-        }
+        // Zoom into the desktop of the selected window, not the desktop the
+        // gesture started from.
         switchToSelectedDesktop();
         captureRealLayout();
     }
@@ -523,6 +536,8 @@ void FoloniumOverviewEffect::animationFinished()
             commitSelection();
         }
         m_commitOnClose = false;
+        m_progressSettled = false;
+        m_zoomInLatched = false;
         setState(State::Normal);
         setRunning(false);
         m_level = 0;

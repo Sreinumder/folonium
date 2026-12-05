@@ -88,7 +88,6 @@ private:
     void animationFinished();
     void setLevel(int level);
     void switchToSelectedDesktop();
-    int desktopWindowCount(VirtualDesktop *desktop) const;
     void rebuildLayout();
     void chooseInitialSelection();
     void moveFocusBy(const QPointF &delta);
@@ -107,6 +106,8 @@ private:
     bool m_open = false;
     bool m_monocleGesture = false;
     bool m_gestureBlocked = false;
+    bool m_progressSettled = false;
+    bool m_zoomInLatched = false;
     bool m_commitOnClose = false;
     bool m_showDesktopNumbers = true;
     bool m_showWindowTitles = true;
@@ -115,6 +116,7 @@ private:
     int m_level = 0;
     QPointF m_pointer;
     QPointF m_velocity;
+    qreal m_minScale = 1.0;
     qreal m_progress = 0.0;
     QVariantMap m_layout;
     QVariantMap m_fromLayout;
