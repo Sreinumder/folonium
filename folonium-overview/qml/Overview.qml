@@ -505,13 +505,6 @@ Item {
             y: (parent.height - height) / 2
             wId: root.tabWindowId
         }
-        Rectangle {
-            anchors.fill: parent
-            radius: 10
-            color: "transparent"
-            border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.2)
-        }
     }
 
     Rectangle {

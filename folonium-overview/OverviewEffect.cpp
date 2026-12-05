@@ -268,6 +268,8 @@ void FoloniumOverviewEffect::loadSettings()
     m_showWindowTitles = group.readEntry(QStringLiteral("ShowWindowTitles"), true);
     m_padding = std::clamp(group.readEntry(QStringLiteral("Padding"), 8), 0, 96);
     m_windowGap = std::clamp(group.readEntry(QStringLiteral("WindowGap"), 2), 0, 32);
+    const QString layout = group.readEntry(QStringLiteral("Layout"), QStringLiteral("clock"));
+    m_layoutStyle = layout == QStringLiteral("grid") ? QStringLiteral("grid") : QStringLiteral("clock");
     Q_EMIT settingsChanged();
 }
 
@@ -808,6 +810,67 @@ QHash<EffectWindow *, QRectF> FoloniumOverviewEffect::sourceRectsFor(const QList
     return result;
 }
 
+QVector<QRectF> FoloniumOverviewEffect::layoutRects(int count, const QRectF &area, qreal gap) const
+{
+    QVector<QRectF> rects;
+    if (count <= 0 || !area.isValid()) {
+        return rects;
+    }
+
+    if (m_layoutStyle != QStringLiteral("grid")) {
+        // Clock/radial layout: items sit around the screen centre, starting at
+        // the top and moving clockwise. Cell size shrinks with the count so a
+        // full ring stays inside the screen.
+        constexpr qreal kPi = 3.14159265358979323846;
+        const QPointF center = area.center();
+        if (count == 1) {
+            const qreal w = area.width() * 0.52;
+            const qreal h = area.height() * 0.52;
+            rects.append(QRectF(center.x() - w / 2, center.y() - h / 2, w, h));
+            return rects;
+        }
+
+        const qreal margin = std::max(0.0, gap);
+        const qreal radiusX = std::max(0.0, area.width() * 0.5 - margin) * 0.66;
+        const qreal radiusY = std::max(0.0, area.height() * 0.5 - margin) * 0.66;
+        qreal cellW = std::min(area.width() * 0.30, area.width() * 2.05 / count);
+        qreal cellH = cellW * area.height() / area.width();
+        const qreal maxCellH = area.height() * 0.30;
+        if (cellH > maxCellH) {
+            cellH = maxCellH;
+            cellW = cellH * area.width() / area.height();
+        }
+
+        for (int i = 0; i < count; ++i) {
+            const qreal angle = -kPi / 2.0 + 2.0 * kPi * i / count;
+            const qreal x = center.x() + radiusX * std::cos(angle) - cellW / 2.0;
+            const qreal y = center.y() + radiusY * std::sin(angle) - cellH / 2.0;
+            rects.append(QRectF(x, y, cellW, cellH));
+        }
+        return rects;
+    }
+
+    const int columns = count <= 2 ? std::max(1, count) : (count <= 4 ? 2 : 3);
+    const int rows = (count + columns - 1) / columns;
+    const qreal padding = std::max(0.0, gap);
+    const qreal availableW = std::max(1.0, area.width() - 2.0 * padding);
+    const qreal availableH = std::max(1.0, area.height() - 2.0 * padding);
+    qreal cellW = std::min(availableW / std::max(1, columns),
+                           availableH / std::max(1, rows) * area.width() / area.height());
+    const qreal cellH = cellW * area.height() / area.width();
+    const qreal totalW = columns * cellW + (columns - 1) * padding;
+    const qreal totalH = rows * cellH + (rows - 1) * padding;
+    const qreal startX = area.x() + (area.width() - totalW) / 2;
+    const qreal startY = area.y() + (area.height() - totalH) / 2;
+    for (int i = 0; i < count; ++i) {
+        const int column = i % columns;
+        const int row = i / columns;
+        rects.append(QRectF(startX + column * (cellW + padding),
+                            startY + row * (cellH + padding), cellW, cellH));
+    }
+    return rects;
+}
+
 void FoloniumOverviewEffect::chooseInitialSelection()
 {
     const QString active = effects->activeWindow() ? effects->activeWindow()->internalId().toString() : QString();
@@ -880,28 +943,11 @@ void FoloniumOverviewEffect::rebuildLayout()
             populated.prepend(currentActivity);
         }
 
-        const int count = populated.size();
-        const int columns = count <= 2 ? std::max(1, count) : (count <= 4 ? 2 : 3);
-        const int rows = (count + columns - 1) / columns;
-        const qreal padding = m_padding;
-        const qreal gap = padding;
-        const qreal availableW = std::max(1.0, screen.width() - 2.0 * padding);
-        const qreal availableH = std::max(1.0, screen.height() - 2.0 * padding);
-        qreal cellW = std::min(availableW / std::max(1, columns),
-                               availableH / std::max(1, rows) * screen.width() / screen.height());
-        const qreal cellH = cellW * screen.height() / screen.width();
-        const qreal totalW = columns * cellW + (columns - 1) * gap;
-        const qreal totalH = rows * cellH + (rows - 1) * gap;
-        const qreal startX = screen.x() + (screen.width() - totalW) / 2;
-        const qreal startY = screen.y() + (screen.height() - totalH) / 2;
+        const QVector<QRectF> cellRects = layoutRects(populated.size(), screen, m_padding);
 
         for (int i = 0; i < populated.size(); ++i) {
             const QString &activity = populated[i];
-            const int column = i % columns;
-            const int row = i / columns;
-            const QRectF cell(startX + column * (cellW + gap),
-                              startY + row * (cellH + gap),
-                              cellW, cellH);
+            const QRectF cell = cellRects.value(i);
             activityCells.insert(activity, QVariantList{cell.x(), cell.y(), cell.width(), cell.height()});
 
             KActivities::Info info(activity);
@@ -949,28 +995,11 @@ void FoloniumOverviewEffect::rebuildLayout()
             }
         }
 
-        const int count = populated.size();
-        const int columns = count <= 2 ? std::max(1, count) : (count <= 4 ? 2 : 3);
-        const int rows = (count + columns - 1) / columns;
-        const qreal padding = m_padding;
-        const qreal gap = padding;
-        const qreal availableW = std::max(1.0, screen.width() - 2.0 * padding);
-        const qreal availableH = std::max(1.0, screen.height() - 2.0 * padding);
-        qreal cellW = std::min(availableW / std::max(1, columns),
-                               availableH / std::max(1, rows) * screen.width() / screen.height());
-        const qreal cellH = cellW * screen.height() / screen.width();
-        const qreal totalW = columns * cellW + (columns - 1) * gap;
-        const qreal totalH = rows * cellH + (rows - 1) * gap;
-        const qreal startX = screen.x() + (screen.width() - totalW) / 2;
-        const qreal startY = screen.y() + (screen.height() - totalH) / 2;
+        const QVector<QRectF> cellRects = layoutRects(populated.size(), screen, m_padding);
 
         for (int i = 0; i < populated.size(); ++i) {
             VirtualDesktop *desktop = populated[i];
-            const int column = i % columns;
-            const int row = i / columns;
-            const QRectF cell(startX + column * (cellW + gap),
-                              startY + row * (cellH + gap),
-                              cellW, cellH);
+            const QRectF cell = cellRects.value(i);
             cells.insert(desktop->id(), QVariantList{cell.x(), cell.y(), cell.width(), cell.height()});
 
             const QList<EffectWindow *> windows = grouped.value(desktop);
@@ -1002,22 +1031,38 @@ void FoloniumOverviewEffect::rebuildLayout()
     } else {
         const QList<EffectWindow *> windows = grouped.value(current);
         if (!windows.isEmpty()) {
-            const QRectF area(screen.x() + screen.width() * 0.05,
-                              screen.y() + screen.height() * 0.08,
-                              screen.width() * 0.90,
-                              screen.height() * 0.84);
-            const auto source = sourceRectsFor(windows, screen, area);
-            for (EffectWindow *window : windows) {
-                const QRectF r = source.value(window);
-                const qreal insetX = std::max(qreal(m_windowGap), r.width() * 0.02);
-                const qreal insetY = std::max(qreal(m_windowGap), r.height() * 0.02);
-                const QRectF inset = r.adjusted(insetX, insetY, -insetX, -insetY);
-                if (inset.width() <= 0 || inset.height() <= 0) {
-                    continue;
+            if (m_layoutStyle == QStringLiteral("grid")) {
+                const QRectF area(screen.x() + screen.width() * 0.05,
+                                  screen.y() + screen.height() * 0.08,
+                                  screen.width() * 0.90,
+                                  screen.height() * 0.84);
+                const auto source = sourceRectsFor(windows, screen, area);
+                for (EffectWindow *window : windows) {
+                    const QRectF r = source.value(window);
+                    const qreal insetX = std::max(qreal(m_windowGap), r.width() * 0.02);
+                    const qreal insetY = std::max(qreal(m_windowGap), r.height() * 0.02);
+                    const QRectF inset = r.adjusted(insetX, insetY, -insetX, -insetY);
+                    if (inset.width() <= 0 || inset.height() <= 0) {
+                        continue;
+                    }
+                    const QString id = window->internalId().toString();
+                    layout.insert(id, QVariantList{inset.x(), inset.y(), inset.width(), inset.height()});
+                    rects.insert(id, inset);
                 }
-                const QString id = window->internalId().toString();
-                layout.insert(id, QVariantList{inset.x(), inset.y(), inset.width(), inset.height()});
-                rects.insert(id, inset);
+            } else {
+                const QVector<QRectF> windowRects = layoutRects(windows.size(), screen, m_padding);
+                for (int i = 0; i < windows.size() && i < windowRects.size(); ++i) {
+                    const QRectF r = windowRects[i];
+                    const qreal insetX = std::max(qreal(m_windowGap), r.width() * 0.02);
+                    const qreal insetY = std::max(qreal(m_windowGap), r.height() * 0.02);
+                    const QRectF inset = r.adjusted(insetX, insetY, -insetX, -insetY);
+                    if (inset.width() <= 0 || inset.height() <= 0) {
+                        continue;
+                    }
+                    const QString id = windows[i]->internalId().toString();
+                    layout.insert(id, QVariantList{inset.x(), inset.y(), inset.width(), inset.height()});
+                    rects.insert(id, inset);
+                }
             }
         }
     }
@@ -1297,8 +1342,13 @@ void FoloniumOverviewEffect::requestTabs(EffectWindow *window)
                 effects->addRepaintFull();
             });
 
+    const QRectF frame = window->frameGeometry();
     process->start(path, {QStringLiteral("--pid"), QString::number(window->pid()),
-                          QStringLiteral("--title"), window->caption()});
+                          QStringLiteral("--title"), window->caption(),
+                          QStringLiteral("--x"), QString::number(int(frame.x())),
+                          QStringLiteral("--y"), QString::number(int(frame.y())),
+                          QStringLiteral("--w"), QString::number(int(frame.width())),
+                          QStringLiteral("--h"), QString::number(int(frame.height()))});
 }
 
 void FoloniumOverviewEffect::layoutTabs()
@@ -1309,18 +1359,7 @@ void FoloniumOverviewEffect::layoutTabs()
     const LogicalOutput *activeScreen = effects->activeScreen();
     const QRectF screen = screenRectOf(const_cast<LogicalOutput *>(activeScreen));
     const int count = m_tabs.size();
-    const int columns = std::min(4, std::max(1, int(std::ceil(std::sqrt(qreal(count))))));
-    const int rows = (count + columns - 1) / columns;
-    const qreal gap = 10.0;
-    const qreal marginX = screen.width() * 0.06;
-    const qreal marginY = screen.height() * 0.10;
-    const qreal cellW = std::min(360.0, (screen.width() - 2.0 * marginX - (columns - 1) * gap) / columns);
-    const qreal cellH = std::max(48.0, std::min(86.0,
-        (screen.height() - 2.0 * marginY - (rows - 1) * gap) / std::max(1, rows)));
-    const qreal totalW = columns * cellW + (columns - 1) * gap;
-    const qreal totalH = rows * cellH + (rows - 1) * gap;
-    const qreal startX = screen.isValid() ? screen.x() + (screen.width() - totalW) / 2 : (screen.width() - totalW) / 2;
-    const qreal startY = screen.isValid() ? screen.y() + (screen.height() - totalH) / 2 : (screen.height() - totalH) / 2;
+    const QVector<QRectF> tabRects = layoutRects(count, screen, m_padding);
 
     int active = 0;
     m_tabRects.clear();
@@ -1329,10 +1368,7 @@ void FoloniumOverviewEffect::layoutTabs()
         if (tab.value(QStringLiteral("active")).toBool()) {
             active = i;
         }
-        const int column = i % columns;
-        const int row = i / columns;
-        const QRectF rect(startX + column * (cellW + gap),
-                          startY + row * (cellH + gap), cellW, cellH);
+        const QRectF rect = tabRects.value(i);
         m_tabRects.append(rect);
         tab.insert(QStringLiteral("x"), rect.x());
         tab.insert(QStringLiteral("y"), rect.y());
@@ -1406,8 +1442,13 @@ void FoloniumOverviewEffect::requestActivateTab(int index)
     if (path.isEmpty()) {
         return;
     }
+    const QRectF frame = window->frameGeometry();
     QProcess::startDetached(path, {QStringLiteral("--pid"), QString::number(window->pid()),
                                    QStringLiteral("--title"), window->caption(),
+                                   QStringLiteral("--x"), QString::number(int(frame.x())),
+                                   QStringLiteral("--y"), QString::number(int(frame.y())),
+                                   QStringLiteral("--w"), QString::number(int(frame.width())),
+                                   QStringLiteral("--h"), QString::number(int(frame.height())),
                                    QStringLiteral("--activate"), QString::number(index)});
 }
 

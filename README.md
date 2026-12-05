@@ -96,7 +96,8 @@ Uninstalling:
     hidden. Padding around the desktop cells and the gap around each window are
     configurable, including `0`.
     Use `folonium-overview-settings` (`numbers`, `titles`, `padding`, `gap`,
-    `design`, `show`).
+    `design`, `layout`, `show`). The experimental clock/radial layout is the
+    default; `layout grid` restores the packed grid.
   - The real windows shrink into the overview without a black fade frame, and
     kitty's quick-access panel is hidden while the overview is open.
   - Outside the overview, pinch out to toggle monocle for the window under the

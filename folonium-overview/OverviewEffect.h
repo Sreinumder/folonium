@@ -109,6 +109,7 @@ private:
     QHash<EffectWindow *, QRectF> sourceRectsFor(const QList<EffectWindow *> &windows,
                                                  const QRectF &screen,
                                                  const QRectF &monocleArea) const;
+    QVector<QRectF> layoutRects(int count, const QRectF &area, qreal gap) const;
     void closeOverview(bool commit);
     void commitSelection();
     void startProgress(qreal target);
@@ -148,6 +149,7 @@ private:
     bool m_showWindowTitles = true;
     int m_padding = 0;
     int m_windowGap = 2;
+    QString m_layoutStyle = QStringLiteral("clock");
     int m_level = 0;
     QPointF m_pointer;
     QPointF m_velocity;

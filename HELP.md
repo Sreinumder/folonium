@@ -211,7 +211,9 @@ Tab extraction is app-side state, so a window with no exposed AT-SPI tab list
 does nothing on the tab gesture and stays in the current level. Tab lists are
 cached in the background, so the grid and preview appear immediately.
 
-Tab titles come from AT-SPI. Favicons, URLs, tab activation and the currently
+Tab titles come from AT-SPI. The provider matches the specific KWin window by
+PID, title and frame geometry, so multiple browser windows with the same process
+get their own tab lists. Favicons, URLs, tab activation and the currently
 playing media tab are combined from Plasma Browser Integration when it has data
 for the selected browser window. PBI activation is used directly, which keeps
 switching fast; AT-SPI is the fallback. Cached favicon PNGs live under
@@ -269,11 +271,13 @@ folonium-overview-settings titles off    # hide window title/icon bands
 folonium-overview-settings padding 0     # gap around desktop cells, 0..96
 folonium-overview-settings gap 2         # extra gap around each window, 0..32
 folonium-overview-settings design compact|balanced|spacious|minimal
+folonium-overview-settings layout grid|clock
 ```
 
-Defaults are numbers on, titles on, padding `8` and window gap `2`; use
-`padding 0` to try a flush desktop layout. The `design` presets set padding,
-gap and numbering in one step. Each window also reserves about 2%
+Defaults are numbers on, titles on, padding `8`, window gap `2` and `clock`
+layout. Use `layout grid` for the packed grid and `layout clock` for the
+radial/clock arrangement. The `design` presets set padding, gap and numbering
+in one step. Each window also reserves about 2%
 per side, so the selected-window scale stays inside its own space instead of
 overlapping its neighbours. The selection pointer gives small windows more
 gravity: they are easier to acquire and resist being handed over to a much

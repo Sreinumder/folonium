@@ -50,7 +50,7 @@ def app_for_pid(pid):
     return None
 
 
-def frame_for_title(app, title):
+def frame_for_title(app, title, geometry=None):
     frames = []
     for node, _depth in walk(app):
         try:
@@ -60,6 +60,22 @@ def frame_for_title(app, title):
             continue
     if not frames:
         return None
+    if geometry is not None:
+        gx, gy, gw, gh = geometry
+        best = None
+        best_distance = 1e9
+        for frame in frames:
+            try:
+                ext = frame.get_extents(Atspi.CoordType.SCREEN)
+                distance = (abs(ext.x - gx) + abs(ext.y - gy) +
+                            abs(ext.width - gw) + abs(ext.height - gh))
+                if distance < best_distance:
+                    best_distance = distance
+                    best = frame
+            except Exception:
+                continue
+        if best is not None and best_distance <= 48:
+            return best
     if title:
         needle = title.strip().lower()
         exact = [f for f in frames if f.get_name().strip().lower() == needle]
@@ -208,6 +224,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--title", default="")
+    parser.add_argument("--x", type=int)
+    parser.add_argument("--y", type=int)
+    parser.add_argument("--w", type=int)
+    parser.add_argument("--h", type=int)
     parser.add_argument("--activate", type=int)
     args = parser.parse_args()
 
@@ -216,7 +236,10 @@ def main():
         print("application not found in AT-SPI", file=sys.stderr)
         raise SystemExit(1)
 
-    frame = frame_for_title(app, args.title) or app
+    geometry = None
+    if None not in (args.x, args.y, args.w, args.h):
+        geometry = (args.x, args.y, args.w, args.h)
+    frame = frame_for_title(app, args.title, geometry) or app
     tabs_node, tabs = tab_list_for(frame)
     if tabs_node is None:
         print("[]")
