@@ -185,6 +185,18 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
         }
     });
 
+    m_tabPrefetchTimer = new QTimer(this);
+    m_tabPrefetchTimer->setSingleShot(true);
+    m_tabPrefetchTimer->setInterval(160);
+    connect(m_tabPrefetchTimer, &QTimer::timeout, this, [this]() {
+        if (!m_open || m_tabMode || m_selectedId.isEmpty()) {
+            return;
+        }
+        if (EffectWindow *window = effects->findWindow(QUuid(m_selectedId))) {
+            requestTabs(window);
+        }
+    });
+
     m_animation = new QVariantAnimation(this);
     m_animation->setDuration(kAnimationMs);
     connect(m_animation, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
@@ -452,6 +464,9 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
     m_open = true;
     setState(State::Overview);
     setRunning(true);
+    if (EffectWindow *window = effects->findWindow(QUuid(m_selectedId))) {
+        requestTabs(window);
+    }
     if (!isRunning()) {
         m_open = false;
         setState(State::Normal);
@@ -666,17 +681,21 @@ void FoloniumOverviewEffect::animationFinished()
         m_progressSettled = false;
         m_tabMode = false;
         m_tabs.clear();
-        m_tabRects.clear();
         m_selectedTab = 0;
+        m_tabStep = 0.0;
         m_tabWindowId.clear();
         if (m_tabActivateTimer) {
             m_tabActivateTimer->stop();
+        }
+        if (m_tabPrefetchTimer) {
+            m_tabPrefetchTimer->stop();
         }
         if (m_tabProcess) {
             m_tabProcess->kill();
             m_tabProcess->deleteLater();
             m_tabProcess = nullptr;
         }
+        m_tabRequestWindowId.clear();
         Q_EMIT tabsChanged();
         setState(State::Normal);
         setRunning(false);
@@ -1013,9 +1032,7 @@ void FoloniumOverviewEffect::anchorPointer()
     const LogicalOutput *activeScreen = effects->activeScreen();
     const QRectF screen = screenRectOf(const_cast<LogicalOutput *>(activeScreen));
     m_velocity = QPointF();
-    if (m_tabMode && m_selectedTab >= 0 && m_selectedTab < m_tabRects.size()) {
-        m_pointer = m_tabRects[m_selectedTab].center();
-    } else if (m_rects.contains(m_selectedId)) {
+    if (m_rects.contains(m_selectedId)) {
         m_pointer = m_rects.value(m_selectedId).center();
     } else if (!m_rects.isEmpty()) {
         m_pointer = m_rects.constBegin().value().center();
@@ -1027,6 +1044,20 @@ void FoloniumOverviewEffect::anchorPointer()
 void FoloniumOverviewEffect::moveFocusBy(const QPointF &delta)
 {
     if (!m_open || delta.isNull()) {
+        return;
+    }
+
+    if (m_tabMode) {
+        // Tab switching is a discrete step, not a pointer drag: it responds
+        // immediately and wraps around at the ends.
+        const qreal movement = std::abs(delta.x()) >= std::abs(delta.y()) ? delta.x() : delta.y();
+        m_tabStep += movement;
+        constexpr qreal kTabStep = 24.0;
+        while (std::abs(m_tabStep) >= kTabStep) {
+            const int direction = m_tabStep < 0 ? -1 : 1;
+            m_tabStep -= direction * kTabStep;
+            stepTab(direction);
+        }
         return;
     }
 
@@ -1047,10 +1078,6 @@ void FoloniumOverviewEffect::moveFocusBy(const QPointF &delta)
         m_pointer.setY(std::clamp(m_pointer.y(), screen.top(), screen.bottom()));
     }
 
-    if (m_tabMode) {
-        selectTabAtPointer();
-        return;
-    }
     selectWindowAtPointer();
 }
 
@@ -1119,6 +1146,9 @@ void FoloniumOverviewEffect::setSelected(const QString &id)
     }
     m_selectedId = id;
     Q_EMIT selectedChanged();
+    if (m_open && !m_tabMode && m_tabPrefetchTimer) {
+        m_tabPrefetchTimer->start();
+    }
     effects->addRepaintFull();
 }
 
@@ -1147,12 +1177,32 @@ void FoloniumOverviewEffect::enterTabMode()
     if (!window) {
         return;
     }
+    const QString windowId = window->internalId().toString();
+    // A cached empty list means this window has no AT-SPI tab list; do nothing.
+    if (m_tabCache.contains(windowId) && m_tabCache.value(windowId).isEmpty()) {
+        return;
+    }
+
     m_tabMode = true;
-    m_tabWindowId = window->internalId().toString();
-    m_tabs.clear();
-    m_tabRects.clear();
+    m_tabWindowId = windowId;
+    m_tabStep = 0.0;
     m_selectedTab = 0;
-    Q_EMIT tabsChanged();
+
+    if (m_tabCache.contains(windowId)) {
+        m_tabs = m_tabCache.value(windowId);
+        layoutTabs();
+        if (m_tabs.isEmpty()) {
+            exitTabMode();
+            return;
+        }
+        Q_EMIT tabsChanged();
+    } else {
+        m_tabs.clear();
+        Q_EMIT tabsChanged();
+    }
+
+    // Refresh in the background; the cached list is used immediately so the
+    // preview appears without waiting for AT-SPI.
     requestTabs(window);
     effects->addRepaintFull();
 }
@@ -1164,8 +1214,8 @@ void FoloniumOverviewEffect::exitTabMode()
     }
     m_tabMode = false;
     m_tabs.clear();
-    m_tabRects.clear();
     m_selectedTab = 0;
+    m_tabStep = 0.0;
     m_tabWindowId.clear();
     if (m_tabActivateTimer) {
         m_tabActivateTimer->stop();
@@ -1175,6 +1225,7 @@ void FoloniumOverviewEffect::exitTabMode()
         m_tabProcess->deleteLater();
         m_tabProcess = nullptr;
     }
+    m_tabRequestWindowId.clear();
     Q_EMIT tabsChanged();
     anchorPointer();
     effects->addRepaintFull();
@@ -1189,6 +1240,10 @@ void FoloniumOverviewEffect::requestTabs(EffectWindow *window)
     if (path.isEmpty()) {
         return;
     }
+    const QString windowId = window->internalId().toString();
+    if (m_tabProcess && m_tabRequestWindowId == windowId) {
+        return;
+    }
     if (m_tabProcess) {
         m_tabProcess->kill();
         m_tabProcess->deleteLater();
@@ -1197,17 +1252,15 @@ void FoloniumOverviewEffect::requestTabs(EffectWindow *window)
 
     auto *process = new QProcess(this);
     m_tabProcess = process;
-    const QString windowId = window->internalId().toString();
+    m_tabRequestWindowId = windowId;
     connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
             this, [this, process, windowId](int, QProcess::ExitStatus) {
                 if (process != m_tabProcess) {
                     return;
                 }
                 m_tabProcess = nullptr;
+                m_tabRequestWindowId.clear();
                 process->deleteLater();
-                if (!m_tabMode || m_tabWindowId != windowId) {
-                    return;
-                }
 
                 const QByteArray output = process->readAllStandardOutput();
                 QJsonParseError error;
@@ -1216,8 +1269,7 @@ void FoloniumOverviewEffect::requestTabs(EffectWindow *window)
                     return;
                 }
 
-                m_tabs.clear();
-                m_tabRects.clear();
+                QVariantList tabs;
                 const QJsonArray array = document.array();
                 for (const QJsonValue &value : array) {
                     const QJsonObject object = value.toObject();
@@ -1225,12 +1277,18 @@ void FoloniumOverviewEffect::requestTabs(EffectWindow *window)
                     tab.insert(QStringLiteral("index"), object.value(QStringLiteral("index")).toInt());
                     tab.insert(QStringLiteral("title"), object.value(QStringLiteral("title")).toString());
                     tab.insert(QStringLiteral("active"), object.value(QStringLiteral("active")).toBool());
-                    m_tabs.append(tab);
+                    tabs.append(tab);
                 }
-                if (m_tabs.isEmpty()) {
+                m_tabCache.insert(windowId, tabs);
+
+                if (!m_tabMode || m_tabWindowId != windowId) {
+                    return;
+                }
+                if (tabs.isEmpty()) {
                     exitTabMode();
                     return;
                 }
+                m_tabs = tabs;
                 layoutTabs();
                 Q_EMIT tabsChanged();
                 effects->addRepaintFull();
@@ -1245,78 +1303,28 @@ void FoloniumOverviewEffect::layoutTabs()
     if (m_tabs.isEmpty()) {
         return;
     }
-    const LogicalOutput *activeScreen = effects->activeScreen();
-    const QRectF screen = screenRectOf(const_cast<LogicalOutput *>(activeScreen));
-    if (!screen.isValid() || screen.isEmpty()) {
-        return;
-    }
-
-    const int count = m_tabs.size();
-    const int maxColumns = std::max(1, int(screen.width() * 0.92 / 180.0));
-    const int columns = std::min(count, maxColumns);
-    const int rows = (count + columns - 1) / columns;
-    const qreal gap = 8.0;
-    const qreal cellH = 48.0;
-    const qreal cellW = std::min(240.0, (screen.width() * 0.92 - (columns - 1) * gap) / columns);
-    const qreal totalW = columns * cellW + (columns - 1) * gap;
-    const qreal totalH = rows * cellH + (rows - 1) * gap;
-    const qreal startX = screen.x() + (screen.width() - totalW) / 2;
-    const qreal startY = screen.y() + screen.height() * 0.07;
-
-    m_tabRects.clear();
     int active = 0;
     for (int i = 0; i < m_tabs.size(); ++i) {
-        QVariantMap tab = m_tabs[i].toMap();
-        if (tab.value(QStringLiteral("active")).toBool()) {
+        if (m_tabs[i].toMap().value(QStringLiteral("active")).toBool()) {
             active = i;
         }
-        const int column = i % columns;
-        const int row = i / columns;
-        const QRectF rect(startX + column * (cellW + gap),
-                          startY + row * (cellH + gap), cellW, cellH);
-        m_tabRects.append(rect);
-        tab.insert(QStringLiteral("x"), rect.x());
-        tab.insert(QStringLiteral("y"), rect.y());
-        tab.insert(QStringLiteral("w"), rect.width());
-        tab.insert(QStringLiteral("h"), rect.height());
-        m_tabs[i] = tab;
     }
-    m_selectedTab = std::clamp(active, 0, std::max(0, int(m_tabRects.size()) - 1));
-    if (m_selectedTab >= 0 && m_selectedTab < m_tabRects.size()) {
-        m_pointer = m_tabRects[m_selectedTab].center();
-    }
-    m_velocity = QPointF();
+    m_selectedTab = std::clamp(active, 0, int(m_tabs.size()) - 1);
+    m_tabStep = 0.0;
 }
 
-void FoloniumOverviewEffect::selectTabAtPointer()
+void FoloniumOverviewEffect::stepTab(int delta)
 {
-    if (m_tabRects.isEmpty()) {
+    if (m_tabs.isEmpty() || delta == 0) {
         return;
     }
-    int best = 0;
-    qreal bestDistance = std::numeric_limits<qreal>::max();
-    for (int i = 0; i < m_tabRects.size(); ++i) {
-        const QRectF &rect = m_tabRects[i];
-        const qreal dx = m_pointer.x() < rect.left()
-            ? rect.left() - m_pointer.x()
-            : (m_pointer.x() > rect.right() ? m_pointer.x() - rect.right() : 0.0);
-        const qreal dy = m_pointer.y() < rect.top()
-            ? rect.top() - m_pointer.y()
-            : (m_pointer.y() > rect.bottom() ? m_pointer.y() - rect.bottom() : 0.0);
-        const qreal distance = std::hypot(dx, dy);
-        if (distance < bestDistance) {
-            bestDistance = distance;
-            best = i;
-        }
+    const int count = m_tabs.size();
+    m_selectedTab = ((m_selectedTab + delta) % count + count) % count;
+    Q_EMIT tabsChanged();
+    if (m_tabActivateTimer) {
+        m_tabActivateTimer->start();
     }
-    if (best != m_selectedTab) {
-        m_selectedTab = best;
-        Q_EMIT tabsChanged();
-        if (m_tabActivateTimer) {
-            m_tabActivateTimer->start();
-        }
-        effects->addRepaintFull();
-    }
+    effects->addRepaintFull();
 }
 
 void FoloniumOverviewEffect::requestActivateTab(int index)

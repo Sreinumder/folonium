@@ -58,7 +58,7 @@ Item {
     // view each desktop cell draws its own wallpaper instead.
     Item {
         anchors.fill: parent
-        opacity: root.level === 1 ? 1 : (root.level === 2 ? 1 - root.p : 0)
+        opacity: root.tabMode ? 0 : (root.level === 1 ? 1 : (root.level === 2 ? 1 - root.p : 0))
 
         Behavior on opacity {
             NumberAnimation {
@@ -94,7 +94,7 @@ Item {
             readonly property var cell: effect.desktopCells[desktopId]
 
             visible: cell !== undefined
-            opacity: (root.level === 2 && cell !== undefined) ? root.p : 0
+            opacity: (root.tabMode ? 0 : (root.level === 2 && cell !== undefined) ? root.p : 0)
             x: cell !== undefined ? cell[0] : 0
             y: cell !== undefined ? cell[1] : 0
             width: cell !== undefined ? cell[2] : 0
@@ -133,7 +133,7 @@ Item {
             readonly property var cell: effect.activityCells[activityId]
 
             visible: cell !== undefined
-            opacity: (root.level >= 3 && cell !== undefined) ? 1 : 0
+            opacity: (root.tabMode ? 0 : (root.level >= 3 && cell !== undefined) ? 1 : 0)
             x: cell !== undefined ? root.cx + (cell[0] - root.screenX - root.cx) * root.cellScale : 0
             y: cell !== undefined ? root.cy + (cell[1] - root.screenY - root.cy) * root.cellScale : 0
             width: cell !== undefined ? cell[2] * root.cellScale : 0
@@ -246,7 +246,7 @@ Item {
             y: root.cy + (tile.ly - root.screenY - root.cy) * root.zoom
             width: tile.lw * root.zoom
             height: tile.lh * root.zoom
-            opacity: (root.tabMode ? 0.14 : 1) *
+            opacity: (root.tabMode ? 0 : 1) *
                      (present ? (selected ? 1 : (1 - 0.32 * root.p)) *
                               (startLr !== undefined ? 1 : root.p) : 0)
             scale: selected ? (1 + 0.03 * root.p) : 1
@@ -366,7 +366,7 @@ Item {
 
             visible: root.showNumbers && cell !== undefined &&
                      cell[2] >= 44 && cell[3] >= 34
-            opacity: root.level === 2 ? root.p : 0
+            opacity: root.tabMode ? 0 : (root.level === 2 ? root.p : 0)
             x: cell !== undefined ? cell[0] + 10 : 0
             y: cell !== undefined ? cell[1] + 8 : 0
             z: 4
@@ -389,7 +389,7 @@ Item {
             readonly property var cell: effect.activityCells[String(modelData.id)]
 
             visible: cell !== undefined && cell[2] >= 80 && cell[3] >= 34
-            opacity: root.level >= 3 ? 1 : 0
+            opacity: root.tabMode ? 0 : (root.level >= 3 ? 1 : 0)
             x: cell !== undefined ? root.cx + (cell[0] - root.screenX - root.cx) * root.cellScale + 12 : 0
             y: cell !== undefined ? root.cy + (cell[1] - root.screenY - root.cy) * root.cellScale + 9 : 0
             z: 4
@@ -415,7 +415,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: "black"
-        opacity: root.tabMode ? 0.55 : 0
+        opacity: root.tabMode ? 1 : 0
         z: 4.5
 
         Behavior on opacity {
@@ -434,10 +434,10 @@ Item {
         visible: root.tabMode && root.tabWindowId !== ""
         opacity: root.tabMode ? 1 : 0
         z: 4.8
-        x: root.screenW * 0.16
-        y: root.screenH * 0.27
-        width: root.screenW * 0.68
-        height: root.screenH * 0.64
+        x: root.screenW * 0.12
+        y: root.screenH * 0.12
+        width: root.screenW * 0.76
+        height: root.screenH * 0.76
         clip: true
 
         Behavior on opacity {
@@ -463,49 +463,6 @@ Item {
             color: "transparent"
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.2)
-        }
-    }
-
-    Repeater {
-        model: root.tabMode ? effect.tabs : []
-
-        delegate: Rectangle {
-            required property var modelData
-
-            readonly property bool selected: modelData.index === effect.selectedTab
-
-            x: modelData.x - root.screenX
-            y: modelData.y - root.screenY
-            width: modelData.w
-            height: modelData.h
-            z: 6
-            radius: Math.min(9, height * 0.16)
-            color: selected ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.92)
-                            : Qt.rgba(0, 0, 0, 0.84)
-            border.width: selected ? 3 : 1
-            border.color: selected ? root.accent : Qt.rgba(1, 1, 1, 0.22)
-
-            Text {
-                anchors.fill: parent
-                anchors.leftMargin: 12
-                anchors.rightMargin: 28
-                verticalAlignment: Text.AlignVCenter
-                text: modelData.title
-                color: "white"
-                font.pixelSize: 13
-                elide: Text.ElideRight
-            }
-
-            Rectangle {
-                visible: modelData.active
-                width: 7
-                height: 7
-                radius: 3.5
-                anchors.right: parent.right
-                anchors.rightMargin: 11
-                anchors.verticalCenter: parent.verticalCenter
-                color: root.accent
-            }
         }
     }
 

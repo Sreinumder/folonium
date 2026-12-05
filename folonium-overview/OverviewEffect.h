@@ -127,7 +127,7 @@ private:
     void requestTabs(EffectWindow *window);
     void requestActivateTab(int index);
     void layoutTabs();
-    void selectTabAtPointer();
+    void stepTab(int delta);
     void toggleMonocleUnderCursor();
     void warpToWindow(EffectWindow *window);
     bool eligible(EffectWindow *window, bool anyActivity = false) const;
@@ -160,11 +160,14 @@ private:
     QString m_selectedId;
     bool m_tabMode = false;
     QVariantList m_tabs;
-    QVector<QRectF> m_tabRects;
+    QHash<QString, QVariantList> m_tabCache;
     int m_selectedTab = 0;
+    qreal m_tabStep = 0.0;
     QString m_tabWindowId;
     QProcess *m_tabProcess = nullptr;
+    QString m_tabRequestWindowId;
     QTimer *m_tabActivateTimer = nullptr;
+    QTimer *m_tabPrefetchTimer = nullptr;
     QVariantAnimation *m_animation = nullptr;
 };
 
