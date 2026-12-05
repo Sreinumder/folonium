@@ -50,7 +50,7 @@ constexpr qreal kPointerVelocityDecay = 0.68;
 constexpr qreal kSmallWindowHold = 1.15;    // resistance when leaving a small window
 constexpr qreal kSmallWindowAcquire = 0.5;  // help entering a small window
 constexpr qreal kState2SmallBias = 1.3;     // extra gravity for small windows in state 2
-constexpr int kAnimationMs = 220;
+constexpr int kAnimationMs = 240;
 constexpr auto kConfigGroup = "Effect-foloniumoverview";
 
 QRectF screenRectOf(LogicalOutput *screen)
@@ -148,7 +148,6 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
 
     m_animation = new QVariantAnimation(this);
     m_animation->setDuration(kAnimationMs);
-    m_animation->setEasingCurve(QEasingCurve::InOutCubic);
     connect(m_animation, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
         m_progress = value.toReal();
         Q_EMIT progressChanged();
@@ -443,6 +442,16 @@ void FoloniumOverviewEffect::startProgress(qreal target)
     m_animation->stop();
     m_animation->setStartValue(m_progress);
     m_animation->setEndValue(std::clamp(target, 0.0, 1.0));
+
+    QEasingCurve curve(QEasingCurve::BezierSpline);
+    if (target >= m_progress) {
+        // Enter overview: cubic-bezier(0.16, 1, 0.3, 1)
+        curve.addCubicBezierSegment(QPointF(0.16, 1.0), QPointF(0.3, 1.0), QPointF(1.0, 1.0));
+    } else {
+        // Exit overview: cubic-bezier(0.65, 0, 0.35, 1)
+        curve.addCubicBezierSegment(QPointF(0.65, 0.0), QPointF(0.35, 1.0), QPointF(1.0, 1.0));
+    }
+    m_animation->setEasingCurve(curve);
     m_animation->start();
 }
 

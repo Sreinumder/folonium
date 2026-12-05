@@ -35,6 +35,9 @@ Item {
     readonly property bool showTitles: effect.showWindowTitles
     readonly property bool animateLayout: root.p > 0.99
     readonly property color accent: Kirigami.Theme.highlightColor
+    readonly property var enterCurve: [0.16, 1, 0.3, 1]
+    readonly property var exitCurve: [0.65, 0, 0.35, 1]
+    readonly property var layoutCurve: root.level >= 2 ? enterCurve : exitCurve
 
     // A single dark backdrop under both levels. It keeps the gaps between
     // desktop cells calm and makes the transition into/out of the overview
@@ -163,19 +166,35 @@ Item {
 
             Behavior on x {
                 enabled: root.animateLayout
-                NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
             }
             Behavior on y {
                 enabled: root.animateLayout
-                NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
             }
             Behavior on width {
                 enabled: root.animateLayout
-                NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
             }
             Behavior on height {
                 enabled: root.animateLayout
-                NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
             }
             Behavior on opacity {
                 NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
