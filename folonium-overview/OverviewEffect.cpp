@@ -42,10 +42,10 @@ constexpr qreal kCommitProgress = 0.12;      // release below this is a cancel
 constexpr qreal kSnapProgress = 0.15;        // once past this, settle fully into state 1
 constexpr qreal kZoomInDelta = 0.008;        // relax this much from the minimum to zoom in
 constexpr qreal kMonocleScale = 1.03;        // pinch out (outside the overview) toggles monocle
-constexpr qreal kPointerTravel = 240.0;      // raw travel that crosses the screen at gain 1
-constexpr qreal kPointerBaseGain = 1.15;
-constexpr qreal kPointerSpeedRef = 7.0;      // raw speed where acceleration starts to bite
-constexpr qreal kPointerMaxBoost = 2.4;
+constexpr qreal kPointerTravel = 560.0;      // raw travel that crosses the screen at gain 1
+constexpr qreal kPointerBaseGain = 1.0;
+constexpr qreal kPointerSpeedRef = 9.0;      // raw speed where acceleration starts to bite
+constexpr qreal kPointerMaxBoost = 1.6;
 constexpr qreal kPointerVelocityDecay = 0.68;
 constexpr qreal kSmallWindowHold = 1.15;    // resistance when leaving a small window
 constexpr qreal kSmallWindowAcquire = 0.5;  // help entering a small window
@@ -507,12 +507,38 @@ void FoloniumOverviewEffect::switchToSelectedDesktop()
     }
 }
 
+int FoloniumOverviewEffect::desktopWindowCount(VirtualDesktop *desktop) const
+{
+    if (!desktop) {
+        return 0;
+    }
+    const QList<VirtualDesktop *> desktops = effects->desktops();
+    int count = 0;
+    for (EffectWindow *window : effects->stackingOrder()) {
+        if (eligible(window) && desktopFor(window, desktops) == desktop) {
+            ++count;
+        }
+    }
+    return count;
+}
+
 void FoloniumOverviewEffect::setLevel(int level)
 {
     if (m_level == level) {
         return;
     }
     if (level == 1 && m_level >= 2) {
+        // A desktop with one window has no useful level-1 overview. Stay in
+        // the all-desktop view; release still focuses the window on it.
+        VirtualDesktop *target = effects->currentDesktop();
+        if (EffectWindow *window = effects->findWindow(QUuid(m_selectedId))) {
+            if (!window->isOnAllDesktops() && !window->desktops().isEmpty()) {
+                target = window->desktops().first();
+            }
+        }
+        if (desktopWindowCount(target) <= 1) {
+            return;
+        }
         // Zoom into the desktop of the selected window, not the desktop the
         // gesture started from.
         switchToSelectedDesktop();
