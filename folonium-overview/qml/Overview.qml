@@ -33,6 +33,9 @@ Item {
     readonly property int level: effect.level
     readonly property bool tabMode: effect.tabMode
     readonly property int selectedTab: effect.selectedTab
+    readonly property string tabWindowId: effect.tabWindowId
+    readonly property int tabWindowWidth: effect.tabWindowWidth
+    readonly property int tabWindowHeight: effect.tabWindowHeight
     readonly property int pad: effect.padding
     readonly property bool showNumbers: effect.showDesktopNumbers
     readonly property bool showTitles: effect.showWindowTitles
@@ -421,6 +424,45 @@ Item {
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: root.layoutCurve
             }
+        }
+    }
+
+    // Live preview of the selected tab. The tab strip sits above it and the
+    // selected tab is switched in the background, so this updates as the focus
+    // moves.
+    Item {
+        visible: root.tabMode && root.tabWindowId !== ""
+        opacity: root.tabMode ? 1 : 0
+        z: 4.8
+        x: root.screenW * 0.16
+        y: root.screenH * 0.27
+        width: root.screenW * 0.68
+        height: root.screenH * 0.64
+        clip: true
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 180
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.layoutCurve
+            }
+        }
+
+        KWinComponents.WindowThumbnail {
+            readonly property real windowAspect: root.tabWindowWidth / Math.max(1, root.tabWindowHeight)
+            readonly property real boxAspect: parent.width / Math.max(1, parent.height)
+            width: boxAspect > windowAspect ? parent.width : parent.height * windowAspect
+            height: boxAspect > windowAspect ? parent.width / windowAspect : parent.height
+            x: (parent.width - width) / 2
+            y: (parent.height - height) / 2
+            wId: root.tabWindowId
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: 10
+            color: "transparent"
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.2)
         }
     }
 

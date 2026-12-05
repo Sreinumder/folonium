@@ -176,6 +176,15 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
 
     loadSettings();
 
+    m_tabActivateTimer = new QTimer(this);
+    m_tabActivateTimer->setSingleShot(true);
+    m_tabActivateTimer->setInterval(80);
+    connect(m_tabActivateTimer, &QTimer::timeout, this, [this]() {
+        if (m_tabMode && m_selectedTab >= 0) {
+            requestActivateTab(m_selectedTab);
+        }
+    });
+
     m_animation = new QVariantAnimation(this);
     m_animation->setDuration(kAnimationMs);
     connect(m_animation, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
@@ -660,6 +669,9 @@ void FoloniumOverviewEffect::animationFinished()
         m_tabRects.clear();
         m_selectedTab = 0;
         m_tabWindowId.clear();
+        if (m_tabActivateTimer) {
+            m_tabActivateTimer->stop();
+        }
         if (m_tabProcess) {
             m_tabProcess->kill();
             m_tabProcess->deleteLater();
@@ -1110,6 +1122,22 @@ void FoloniumOverviewEffect::setSelected(const QString &id)
     effects->addRepaintFull();
 }
 
+int FoloniumOverviewEffect::tabWindowWidth() const
+{
+    if (EffectWindow *window = effects->findWindow(QUuid(m_tabWindowId))) {
+        return int(window->frameGeometry().width());
+    }
+    return 0;
+}
+
+int FoloniumOverviewEffect::tabWindowHeight() const
+{
+    if (EffectWindow *window = effects->findWindow(QUuid(m_tabWindowId))) {
+        return int(window->frameGeometry().height());
+    }
+    return 0;
+}
+
 void FoloniumOverviewEffect::enterTabMode()
 {
     if (m_tabMode) {
@@ -1139,6 +1167,9 @@ void FoloniumOverviewEffect::exitTabMode()
     m_tabRects.clear();
     m_selectedTab = 0;
     m_tabWindowId.clear();
+    if (m_tabActivateTimer) {
+        m_tabActivateTimer->stop();
+    }
     if (m_tabProcess) {
         m_tabProcess->kill();
         m_tabProcess->deleteLater();
@@ -1221,18 +1252,16 @@ void FoloniumOverviewEffect::layoutTabs()
     }
 
     const int count = m_tabs.size();
-    const int columns = std::min(4, std::max(1, int(std::ceil(std::sqrt(qreal(count))))));
+    const int maxColumns = std::max(1, int(screen.width() * 0.92 / 180.0));
+    const int columns = std::min(count, maxColumns);
     const int rows = (count + columns - 1) / columns;
-    const qreal gap = 10.0;
-    const qreal marginX = screen.width() * 0.06;
-    const qreal marginY = screen.height() * 0.10;
-    const qreal cellW = std::min(360.0, (screen.width() - 2.0 * marginX - (columns - 1) * gap) / columns);
-    const qreal cellH = std::max(44.0, std::min(86.0,
-        (screen.height() - 2.0 * marginY - (rows - 1) * gap) / std::max(1, rows)));
+    const qreal gap = 8.0;
+    const qreal cellH = 48.0;
+    const qreal cellW = std::min(240.0, (screen.width() * 0.92 - (columns - 1) * gap) / columns);
     const qreal totalW = columns * cellW + (columns - 1) * gap;
     const qreal totalH = rows * cellH + (rows - 1) * gap;
     const qreal startX = screen.x() + (screen.width() - totalW) / 2;
-    const qreal startY = screen.y() + (screen.height() - totalH) / 2;
+    const qreal startY = screen.y() + screen.height() * 0.07;
 
     m_tabRects.clear();
     int active = 0;
@@ -1283,6 +1312,9 @@ void FoloniumOverviewEffect::selectTabAtPointer()
     if (best != m_selectedTab) {
         m_selectedTab = best;
         Q_EMIT tabsChanged();
+        if (m_tabActivateTimer) {
+            m_tabActivateTimer->start();
+        }
         effects->addRepaintFull();
     }
 }

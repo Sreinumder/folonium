@@ -16,6 +16,7 @@
 #include <QVariantMap>
 
 class QProcess;
+class QTimer;
 class QVariantAnimation;
 
 namespace KWin
@@ -39,6 +40,9 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(bool tabMode READ tabMode NOTIFY tabsChanged)
     Q_PROPERTY(QVariantList tabs READ tabs NOTIFY tabsChanged)
     Q_PROPERTY(int selectedTab READ selectedTab NOTIFY tabsChanged)
+    Q_PROPERTY(QString tabWindowId READ tabWindowId NOTIFY tabsChanged)
+    Q_PROPERTY(int tabWindowWidth READ tabWindowWidth NOTIFY tabsChanged)
+    Q_PROPERTY(int tabWindowHeight READ tabWindowHeight NOTIFY tabsChanged)
     Q_PROPERTY(bool showDesktopNumbers READ showDesktopNumbers NOTIFY settingsChanged)
     Q_PROPERTY(bool showWindowTitles READ showWindowTitles NOTIFY settingsChanged)
     Q_PROPERTY(int padding READ padding NOTIFY settingsChanged)
@@ -72,6 +76,9 @@ public:
     bool tabMode() const { return m_tabMode; }
     QVariantList tabs() const { return m_tabs; }
     int selectedTab() const { return m_selectedTab; }
+    QString tabWindowId() const { return m_tabWindowId; }
+    int tabWindowWidth() const;
+    int tabWindowHeight() const;
     bool showDesktopNumbers() const { return m_showDesktopNumbers; }
     bool showWindowTitles() const { return m_showWindowTitles; }
     int padding() const { return m_padding; }
@@ -157,6 +164,7 @@ private:
     int m_selectedTab = 0;
     QString m_tabWindowId;
     QProcess *m_tabProcess = nullptr;
+    QTimer *m_tabActivateTimer = nullptr;
     QVariantAnimation *m_animation = nullptr;
 };
 
