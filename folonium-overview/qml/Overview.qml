@@ -36,6 +36,7 @@ Item {
     readonly property string tabWindowId: effect.tabWindowId
     readonly property int tabWindowWidth: effect.tabWindowWidth
     readonly property int tabWindowHeight: effect.tabWindowHeight
+    readonly property string tabAppIcon: effect.tabAppIcon
     readonly property int pad: effect.padding
     readonly property bool showNumbers: effect.showDesktopNumbers
     readonly property bool showTitles: effect.showWindowTitles
@@ -463,6 +464,75 @@ Item {
             color: "transparent"
             border.width: 1
             border.color: Qt.rgba(1, 1, 1, 0.2)
+        }
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: "black"
+        opacity: root.tabMode ? 0.35 : 0
+        z: 4.9
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 180
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.layoutCurve
+            }
+        }
+    }
+
+    Repeater {
+        model: root.tabMode ? effect.tabs : []
+
+        delegate: Rectangle {
+            required property var modelData
+
+            readonly property bool selected: modelData.index === effect.selectedTab
+            readonly property bool hasIcon: root.tabAppIcon !== ""
+
+            x: modelData.x - root.screenX
+            y: modelData.y - root.screenY
+            width: modelData.w
+            height: modelData.h
+            z: 6
+            radius: Math.min(9, height * 0.16)
+            color: selected ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.92)
+                            : Qt.rgba(0, 0, 0, 0.84)
+            border.width: selected ? 3 : 1
+            border.color: selected ? root.accent : Qt.rgba(1, 1, 1, 0.22)
+
+            Kirigami.Icon {
+                visible: parent.hasIcon
+                anchors.left: parent.left
+                anchors.leftMargin: 11
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18
+                height: 18
+                source: root.tabAppIcon
+            }
+
+            Text {
+                anchors.fill: parent
+                anchors.leftMargin: parent.hasIcon ? 36 : 12
+                anchors.rightMargin: 26
+                verticalAlignment: Text.AlignVCenter
+                text: modelData.title
+                color: "white"
+                font.pixelSize: 13
+                elide: Text.ElideRight
+            }
+
+            Rectangle {
+                visible: modelData.active
+                width: 7
+                height: 7
+                radius: 3.5
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                color: root.accent
+            }
         }
     }
 

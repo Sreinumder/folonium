@@ -684,6 +684,7 @@ void FoloniumOverviewEffect::animationFinished()
         m_selectedTab = 0;
         m_tabStep = 0.0;
         m_tabWindowId.clear();
+        m_tabAppIcon.clear();
         if (m_tabActivateTimer) {
             m_tabActivateTimer->stop();
         }
@@ -1185,6 +1186,7 @@ void FoloniumOverviewEffect::enterTabMode()
 
     m_tabMode = true;
     m_tabWindowId = windowId;
+    m_tabAppIcon = window->window() ? window->window()->resourceClass() : QString();
     m_tabStep = 0.0;
     m_selectedTab = 0;
 
@@ -1217,6 +1219,7 @@ void FoloniumOverviewEffect::exitTabMode()
     m_selectedTab = 0;
     m_tabStep = 0.0;
     m_tabWindowId.clear();
+    m_tabAppIcon.clear();
     if (m_tabActivateTimer) {
         m_tabActivateTimer->stop();
     }
@@ -1303,11 +1306,35 @@ void FoloniumOverviewEffect::layoutTabs()
     if (m_tabs.isEmpty()) {
         return;
     }
+    const LogicalOutput *activeScreen = effects->activeScreen();
+    const QRectF screen = screenRectOf(const_cast<LogicalOutput *>(activeScreen));
+    const int count = m_tabs.size();
+    const int columns = std::min(4, std::max(1, int(std::ceil(std::sqrt(qreal(count))))));
+    const int rows = (count + columns - 1) / columns;
+    const qreal gap = 10.0;
+    const qreal marginX = screen.width() * 0.06;
+    const qreal marginY = screen.height() * 0.10;
+    const qreal cellW = std::min(360.0, (screen.width() - 2.0 * marginX - (columns - 1) * gap) / columns);
+    const qreal cellH = std::max(48.0, std::min(86.0,
+        (screen.height() - 2.0 * marginY - (rows - 1) * gap) / std::max(1, rows)));
+    const qreal totalW = columns * cellW + (columns - 1) * gap;
+    const qreal totalH = rows * cellH + (rows - 1) * gap;
+    const qreal startX = screen.isValid() ? screen.x() + (screen.width() - totalW) / 2 : (screen.width() - totalW) / 2;
+    const qreal startY = screen.isValid() ? screen.y() + (screen.height() - totalH) / 2 : (screen.height() - totalH) / 2;
+
     int active = 0;
     for (int i = 0; i < m_tabs.size(); ++i) {
-        if (m_tabs[i].toMap().value(QStringLiteral("active")).toBool()) {
+        QVariantMap tab = m_tabs[i].toMap();
+        if (tab.value(QStringLiteral("active")).toBool()) {
             active = i;
         }
+        const int column = i % columns;
+        const int row = i / columns;
+        tab.insert(QStringLiteral("x"), startX + column * (cellW + gap));
+        tab.insert(QStringLiteral("y"), startY + row * (cellH + gap));
+        tab.insert(QStringLiteral("w"), cellW);
+        tab.insert(QStringLiteral("h"), cellH);
+        m_tabs[i] = tab;
     }
     m_selectedTab = std::clamp(active, 0, int(m_tabs.size()) - 1);
     m_tabStep = 0.0;

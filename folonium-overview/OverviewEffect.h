@@ -43,6 +43,7 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(QString tabWindowId READ tabWindowId NOTIFY tabsChanged)
     Q_PROPERTY(int tabWindowWidth READ tabWindowWidth NOTIFY tabsChanged)
     Q_PROPERTY(int tabWindowHeight READ tabWindowHeight NOTIFY tabsChanged)
+    Q_PROPERTY(QString tabAppIcon READ tabAppIcon NOTIFY tabsChanged)
     Q_PROPERTY(bool showDesktopNumbers READ showDesktopNumbers NOTIFY settingsChanged)
     Q_PROPERTY(bool showWindowTitles READ showWindowTitles NOTIFY settingsChanged)
     Q_PROPERTY(int padding READ padding NOTIFY settingsChanged)
@@ -79,6 +80,7 @@ public:
     QString tabWindowId() const { return m_tabWindowId; }
     int tabWindowWidth() const;
     int tabWindowHeight() const;
+    QString tabAppIcon() const { return m_tabAppIcon; }
     bool showDesktopNumbers() const { return m_showDesktopNumbers; }
     bool showWindowTitles() const { return m_showWindowTitles; }
     int padding() const { return m_padding; }
@@ -164,6 +166,7 @@ private:
     int m_selectedTab = 0;
     qreal m_tabStep = 0.0;
     QString m_tabWindowId;
+    QString m_tabAppIcon;
     QProcess *m_tabProcess = nullptr;
     QString m_tabRequestWindowId;
     QTimer *m_tabActivateTimer = nullptr;

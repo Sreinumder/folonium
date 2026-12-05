@@ -171,11 +171,11 @@ One pinch gesture does everything:
    the whole activity grid is pulled further away. Each cell shows the current
    desktop's windows for that activity. The current activity is highlighted by
    its name colour. If no other activity has windows, level 3 is skipped.
-4. **Pinch out over the selected window (from level 1 or 2)** — state 0: only
-   the selected window's live preview is shown on black. Moving left/right or
-   up/down steps through its tabs quickly and switches each tab in the
-   background, so the preview follows it. Releasing keeps that tab. Pinching
-   back in returns to the previous level.
+4. **Pinch out over the selected window (from level 1 or 2)** — state 0: the
+   window's tabs are arranged in a grid over its live preview. Moving
+   left/right or up/down steps through the tabs quickly and switches each tab
+   in the background, so the preview follows it. Releasing keeps that tab.
+   Pinching back in returns to the previous level.
 5. **Move while pinched** — an accelerated virtual focus pointer follows the
    raw gesture delta. Selection is the window nearest the pointer, so
    horizontal, vertical and diagonal movement all work.
@@ -202,10 +202,15 @@ their tab bars:
 - **Dolphin** works once the AT-SPI bus is enabled; restart it if necessary.
 
 Tab extraction is app-side state, so a window with no exposed AT-SPI tab list
-does nothing on the tab gesture and stays in the current level. The live window
-preview is the only state-0 UI; tab titles are cached in the background so the
-preview appears immediately. Switching tabs in an app that exposes no tab list
-would need an app-specific key-injection provider.
+does nothing on the tab gesture and stays in the current level. Tab lists are
+cached in the background, so the grid and preview appear immediately. AT-SPI
+does not expose browser favicons, so the cards show the application icon as a
+fallback; per-tab screenshots are intentionally not implemented. Switching tabs
+in an app that exposes no tab list would need an app-specific provider.
+
+System Settings and Vesktop do not expose a page-tab list, so they stay in the
+current level unless a dedicated provider is added for their internal
+navigation.
 
 There is no quick-switch mode, no arrow chips and no persistent overview state:
 the gesture is over when the fingers are lifted. Only the current gesture
