@@ -42,6 +42,19 @@ Item {
     readonly property bool showTitles: effect.showWindowTitles
     readonly property bool animateLayout: root.p > 0.99
     readonly property color accent: Kirigami.Theme.highlightColor
+
+    readonly property var selectedLayout: effect.layout[effect.selectedId]
+    readonly property bool hasSelectedLayout: selectedLayout !== undefined &&
+                                               selectedLayout.length >= 4
+    readonly property real selectedX: hasSelectedLayout
+        ? root.cx + (selectedLayout[0] - root.screenX - root.cx) * root.zoom
+        : root.screenW * 0.10
+    readonly property real selectedY: hasSelectedLayout
+        ? root.cy + (selectedLayout[1] - root.screenY - root.cy) * root.zoom
+        : root.screenH * 0.10
+    readonly property real selectedW: hasSelectedLayout ? selectedLayout[2] * root.zoom : root.screenW * 0.80
+    readonly property real selectedH: hasSelectedLayout ? selectedLayout[3] * root.zoom : root.screenH * 0.80
+
     readonly property var enterCurve: [0.16, 1, 0.3, 1]
     readonly property var exitCurve: [0.65, 0, 0.35, 1]
     readonly property var layoutCurve: root.level >= 2 ? enterCurve : exitCurve
@@ -432,13 +445,18 @@ Item {
     // selected tab is switched in the background, so this updates as the focus
     // moves.
     Item {
-        visible: root.tabMode && root.tabWindowId !== ""
+        id: tabPreview
+
+        // While not in tab mode the preview sits exactly on the selected
+        // window, so entering state 0 reads as a translation (or a scale +
+        // translation from a desktop cell) instead of a fade from nowhere.
+        visible: root.tabMode || opacity > 0.01
         opacity: root.tabMode ? 1 : 0
         z: 4.8
-        x: root.screenW * 0.12
-        y: root.screenH * 0.12
-        width: root.screenW * 0.76
-        height: root.screenH * 0.76
+        x: root.tabMode ? root.screenW * 0.10 : root.selectedX
+        y: root.tabMode ? root.screenH * 0.10 : root.selectedY
+        width: root.tabMode ? root.screenW * 0.80 : root.selectedW
+        height: root.tabMode ? root.screenH * 0.80 : root.selectedH
         clip: true
 
         Behavior on opacity {
@@ -448,12 +466,41 @@ Item {
                 easing.bezierCurve: root.layoutCurve
             }
         }
+        Behavior on x {
+            NumberAnimation {
+                duration: 240
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.layoutCurve
+            }
+        }
+        Behavior on y {
+            NumberAnimation {
+                duration: 240
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.layoutCurve
+            }
+        }
+        Behavior on width {
+            NumberAnimation {
+                duration: 240
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.layoutCurve
+            }
+        }
+        Behavior on height {
+            NumberAnimation {
+                duration: 240
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.layoutCurve
+            }
+        }
 
         KWinComponents.WindowThumbnail {
             readonly property real windowAspect: root.tabWindowWidth / Math.max(1, root.tabWindowHeight)
             readonly property real boxAspect: parent.width / Math.max(1, parent.height)
-            width: boxAspect > windowAspect ? parent.width : parent.height * windowAspect
-            height: boxAspect > windowAspect ? parent.width / windowAspect : parent.height
+            // Contain, never crop: the whole window keeps its original ratio.
+            width: boxAspect > windowAspect ? parent.height * windowAspect : parent.width
+            height: boxAspect > windowAspect ? parent.height : parent.width / windowAspect
             x: (parent.width - width) / 2
             y: (parent.height - height) / 2
             wId: root.tabWindowId
@@ -471,7 +518,7 @@ Item {
         anchors.fill: parent
         color: "black"
         opacity: root.tabMode ? 0.35 : 0
-        z: 4.9
+        z: 4.7
 
         Behavior on opacity {
             NumberAnimation {

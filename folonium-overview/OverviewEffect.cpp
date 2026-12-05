@@ -1279,6 +1279,7 @@ void FoloniumOverviewEffect::requestTabs(EffectWindow *window)
                     tab.insert(QStringLiteral("active"), object.value(QStringLiteral("active")).toBool());
                     tab.insert(QStringLiteral("icon"), object.value(QStringLiteral("icon")).toString());
                     tab.insert(QStringLiteral("media"), object.value(QStringLiteral("media")).toBool());
+                    tab.insert(QStringLiteral("pbi_id"), object.value(QStringLiteral("pbi_id")).toString());
                     tabs.append(tab);
                 }
                 m_tabCache.insert(windowId, tabs);
@@ -1379,9 +1380,24 @@ void FoloniumOverviewEffect::selectTabAtPointer()
 
 void FoloniumOverviewEffect::requestActivateTab(int index)
 {
-    if (index < 0) {
+    if (index < 0 || index >= m_tabs.size()) {
         return;
     }
+
+    // Plasma Browser Integration can activate the matched tab directly, which
+    // avoids spawning the AT-SPI helper for every switch.
+    const QString pbiId = m_tabs[index].toMap().value(QStringLiteral("pbi_id")).toString();
+    if (!pbiId.isEmpty()) {
+        QDBusMessage message = QDBusMessage::createMethodCall(
+            QStringLiteral("org.kde.plasma.browser_integration"),
+            QStringLiteral("/TabsRunner"),
+            QStringLiteral("org.kde.krunner1"),
+            QStringLiteral("Run"));
+        message << pbiId << QString();
+        QDBusConnection::sessionBus().asyncCall(message);
+        return;
+    }
+
     EffectWindow *window = effects->findWindow(QUuid(m_tabWindowId));
     if (!window) {
         return;

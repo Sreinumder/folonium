@@ -175,8 +175,13 @@ One pinch gesture does everything:
    window's tabs are arranged in a grid over its live preview. The virtual
    pointer moves over the grid spatially, so diagonal and arbitrary movement
    select the tab under it. The selected tab is switched in the background and
-   the preview follows it. Releasing keeps that tab. Pinching back in returns
-   to the previous level.
+   the preview follows it. The preview keeps the window's original aspect ratio
+   and is never cropped. Entering from level 1 is a translation; entering from
+   level 2 is a scale plus translation. Releasing keeps that tab.
+
+   Entering state 0 needs a pinch-out past `1.02` scale; returning to state 1
+   needs pinching back below `0.94`, so the gesture distance has to be crossed
+   back well past the entry point.
 5. **Move while pinched** — an accelerated virtual focus pointer follows the
    raw gesture delta. Selection is the window nearest the pointer, so
    horizontal, vertical and diagonal movement all work.
@@ -206,12 +211,19 @@ Tab extraction is app-side state, so a window with no exposed AT-SPI tab list
 does nothing on the tab gesture and stays in the current level. Tab lists are
 cached in the background, so the grid and preview appear immediately.
 
-Tab titles come from AT-SPI. Favicons, URLs and the currently playing media tab
-are enriched through Plasma Browser Integration when it is connected. Helium
-already works; LibreWolf needs the Plasma Browser Integration extension enabled
-in its profile. The provider caches favicon PNGs under
+Tab titles come from AT-SPI. Favicons, URLs, tab activation and the currently
+playing media tab are combined from Plasma Browser Integration when it has data
+for the selected browser window. PBI activation is used directly, which keeps
+switching fast; AT-SPI is the fallback. Cached favicon PNGs live under
 `~/.cache/folonium/tab-icons`. When no favicon is available, the app icon is
 used, and per-tab screenshots are intentionally not implemented.
+
+Helium works when accessibility is enabled. LibreWolf needs the Plasma Browser
+Integration extension enabled in its profile; the installer has placed it there
+and set the profile to allow sideloaded extensions, so restarted LibreWolf
+should pick it up. PBI sometimes only exposes the currently focused browser
+window's tabs; favicons for other browser windows then fall back to the app
+icon.
 
 System Settings and Vesktop do not expose a page-tab list, so they stay in the
 current level unless a dedicated provider is added for their internal

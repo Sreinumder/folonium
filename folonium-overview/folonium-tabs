@@ -239,7 +239,12 @@ def main():
         item = _pbi_match(name)
         icon = ""
         url = ""
+        pbi_id = ""
         if item is not None:
+            try:
+                pbi_id = str(item[0])
+            except Exception:
+                pass
             try:
                 props = item[5]
                 url = str(props.get("subtext", ""))
@@ -256,6 +261,7 @@ def main():
             "active": i == active,
             "icon": icon,
             "media": playing,
+            "pbi_id": pbi_id,
         })
     print(json.dumps(result, ensure_ascii=False))
 

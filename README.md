@@ -76,9 +76,11 @@ Uninstalling:
     desktop grid, and level 3 is skipped when no other activity has windows.
   - From state 1 or 2, pinch out over a window to see its tabs in a grid over
     the live preview. The virtual pointer selects spatially, tabs switch in the
-    background, and releasing keeps the selected one. Plasma Browser Integration
-    supplies favicons, URLs and the playing-media tab when connected; otherwise
-    cards fall back to the app icon. Apps with no exposed tab list do nothing. Tabs are provided through AT-SPI; Helium needs
+    background, and releasing keeps the selected one. The preview keeps the
+    window's original ratio and is never cropped. Plasma Browser Integration
+    supplies favicons, URLs, fast activation and the playing-media tab when it
+    has data; otherwise cards fall back to the app icon. Apps with no exposed
+    tab list do nothing. Tabs are provided through AT-SPI; Helium needs
     `--force-renderer-accessibility`, LibreWolf and Dolphin expose tabs once
     accessibility is enabled.
   - While pinched, an accelerated virtual focus pointer follows the raw gesture
