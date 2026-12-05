@@ -158,9 +158,10 @@ under the cursor.
 
 One pinch gesture does everything:
 
-1. **Pinch three fingers in** — level 1: the current desktop's windows ease
-   into view, still large and readable. A desktop with a single window jumps
-   straight to level 2 and stays there when the pinch is relaxed.
+1. **Pinch three fingers in** — level 1: the current desktop's windows shrink
+   continuously with the pinch, starting from even a very small gesture. A
+   desktop with a single window jumps straight to level 2 and stays there when
+   the pinch is relaxed.
 2. **Keep pinching in** — level 2: the existing desktops that have windows are
    packed into close cells with their own wallpaper and number. Empty desktops
    are left out, except the current one when it is empty, which stays for
@@ -172,7 +173,8 @@ One pinch gesture does everything:
 4. **Relax the pinch while pointing at another desktop** — the overview zooms
    back into that desktop at level 1 and keeps the selected window highlighted.
 5. **Lift the fingers** — the selected window is focused and the pointer moves
-   onto it.
+   onto it. Releasing before the gesture has meaningfully opened cancels it
+   instead, so tiny accidental pinches do nothing.
 
 There is no quick-switch mode, no arrow chips and no persistent overview state:
 the gesture is over when the fingers are lifted. Only the current gesture

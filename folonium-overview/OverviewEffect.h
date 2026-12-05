@@ -79,7 +79,9 @@ Q_SIGNALS:
 private:
     void loadSettings();
     void setState(State state);
-    void startOverview();
+    void startOverview(qreal initialProgress);
+    void setProgress(qreal progress);
+    void captureRealLayout();
     void closeOverview(bool commit);
     void commitSelection();
     void startProgress(qreal target);

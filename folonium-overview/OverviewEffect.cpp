@@ -34,9 +34,11 @@ namespace KWin
 namespace
 {
 constexpr int kFingers = 3;
-constexpr qreal kOpenScale = 0.94;           // pinch in this far to open the overview
-constexpr qreal kAllDesktopsScale = 0.78;    // further pinch-in shows every populated desktop
-constexpr qreal kBackToDesktopScale = 0.85;  // relaxing this far zooms into the selected desktop
+constexpr qreal kProgressStart = 0.995;      // any real pinch starts shrinking the windows
+constexpr qreal kProgressFull = 0.86;        // this pinch scale gives a fully open level 1
+constexpr qreal kAllDesktopsScale = 0.80;    // below this pinch scale, show every populated desktop
+constexpr qreal kBackToDesktopScale = 0.84;  // relaxing above this zooms into the selected desktop
+constexpr qreal kCommitProgress = 0.12;      // release below this is a cancel
 constexpr qreal kMonocleScale = 1.03;        // pinch out (outside the overview) toggles monocle
 constexpr qreal kPointerTravel = 240.0;      // raw travel that crosses the screen at gain 1
 constexpr qreal kPointerBaseGain = 1.15;
@@ -52,6 +54,14 @@ constexpr auto kConfigGroup = "Effect-foloniumoverview";
 QRectF screenRectOf(LogicalOutput *screen)
 {
     return screen ? QRectF(screen->geometry()) : QRectF();
+}
+
+qreal progressForScale(qreal scale)
+{
+    if (scale >= kProgressStart) {
+        return 0.0;
+    }
+    return std::clamp((kProgressStart - scale) / (kProgressStart - kProgressFull), 0.0, 1.0);
 }
 
 bool nearlySameRect(const QRectF &a, const QRectF &b)
@@ -236,9 +246,6 @@ void FoloniumOverviewEffect::pinchGestureBegin(PointerPinchGestureBeginEvent *ev
     m_monocleGesture = false;
     m_gestureBlocked = false;
     m_velocity = QPointF();
-    if (m_open) {
-        startProgress(1.0);
-    }
 }
 
 void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *event)
@@ -252,8 +259,12 @@ void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *
             m_monocleGesture = true;
             return;
         }
-        if (event->scale < kOpenScale) {
-            startOverview();
+        const qreal progress = progressForScale(event->scale);
+        if (progress <= 0.0) {
+            return;
+        }
+        if (!m_open) {
+            startOverview(progress);
         }
         return;
     }
@@ -271,6 +282,7 @@ void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *
         setLevel(1);
     }
 
+    setProgress(progressForScale(event->scale));
     moveFocusBy(event->delta);
 }
 
@@ -281,12 +293,13 @@ void FoloniumOverviewEffect::pinchGestureEnd(PointerPinchGestureEndEvent *)
     }
     const bool wasOpen = m_open;
     const bool monocle = m_monocleGesture;
+    const bool commit = m_progress >= kCommitProgress;
     m_gesture = false;
     m_monocleGesture = false;
     m_velocity = QPointF();
 
     if (wasOpen) {
-        closeOverview(true);
+        closeOverview(commit);
     } else if (monocle) {
         toggleMonocleUnderCursor();
     }
@@ -305,12 +318,13 @@ void FoloniumOverviewEffect::pinchGestureCancelled(PointerPinchGestureCancelEven
     }
 }
 
-void FoloniumOverviewEffect::startOverview()
+void FoloniumOverviewEffect::startOverview(qreal initialProgress)
 {
     if (m_open) {
         return;
     }
 
+    m_animation->stop();
     m_level = 1;
     Q_EMIT levelChanged();
     rebuildLayout();
@@ -340,30 +354,16 @@ void FoloniumOverviewEffect::startOverview()
 
     chooseInitialSelection();
     anchorPointer();
-
-    // Remember where the current desktop's windows really are. The QML scene
-    // interpolates from these rects into the overview layout, so both the
-    // single-desktop and direct all-desktop entries zoom out of the real
-    // windows instead of fading in from a black frame. Windows on other
-    // desktops have no real on-screen position in this state, so they fade in
-    // with their desktop cells instead.
-    m_fromLayout.clear();
-    const QList<VirtualDesktop *> desktops = effects->desktops();
-    VirtualDesktop *current = effects->currentDesktop();
-    for (EffectWindow *window : effects->stackingOrder()) {
-        if (!eligible(window) || desktopFor(window, desktops) != current) {
-            continue;
-        }
-        const QRectF rect = window->frameGeometry();
-        m_fromLayout.insert(window->internalId().toString(),
-                            QVariantList{rect.x(), rect.y(), rect.width(), rect.height()});
-    }
+    captureRealLayout();
 
     m_commitOnClose = false;
     if (effects->activeFullScreenEffect() && effects->activeFullScreenEffect() != this) {
         effects->setActiveFullScreenEffect(nullptr);
     }
     hideKittyPanel();
+    m_progress = std::clamp(initialProgress, 0.0, 1.0);
+    Q_EMIT progressChanged();
+    Q_EMIT zoomChanged();
     m_open = true;
     setState(State::Overview);
     setRunning(true);
@@ -374,7 +374,6 @@ void FoloniumOverviewEffect::startOverview()
         Q_EMIT levelChanged();
         return;
     }
-    startProgress(1.0);
     effects->addRepaintFull();
 }
 
@@ -408,6 +407,37 @@ void FoloniumOverviewEffect::startProgress(qreal target)
     m_animation->setStartValue(m_progress);
     m_animation->setEndValue(std::clamp(target, 0.0, 1.0));
     m_animation->start();
+}
+
+void FoloniumOverviewEffect::setProgress(qreal progress)
+{
+    progress = std::clamp(progress, 0.0, 1.0);
+    if (qFuzzyCompare(m_progress + 1.0, progress + 1.0)) {
+        return;
+    }
+    m_progress = progress;
+    Q_EMIT progressChanged();
+    Q_EMIT zoomChanged();
+    effects->addRepaintFull();
+}
+
+void FoloniumOverviewEffect::captureRealLayout()
+{
+    // Where the current desktop's windows really are. The QML scene
+    // interpolates from these rects, so the real windows shrink into the
+    // overview instead of fading in from a black frame.
+    m_fromLayout.clear();
+    const QList<VirtualDesktop *> desktops = effects->desktops();
+    VirtualDesktop *current = effects->currentDesktop();
+    for (EffectWindow *window : effects->stackingOrder()) {
+        if (!eligible(window) || desktopFor(window, desktops) != current) {
+            continue;
+        }
+        const QRectF rect = window->frameGeometry();
+        m_fromLayout.insert(window->internalId().toString(),
+                            QVariantList{rect.x(), rect.y(), rect.width(), rect.height()});
+    }
+    Q_EMIT layoutChanged();
 }
 
 void FoloniumOverviewEffect::switchToSelectedDesktop()
@@ -451,12 +481,6 @@ void FoloniumOverviewEffect::setLevel(int level)
     if (m_level == level) {
         return;
     }
-    // While the overview is still opening, keep the real-window start layout
-    // so the current transition can continue from it. Once settled, level
-    // changes use the normal animated layout transition.
-    if (m_progress >= 0.999) {
-        m_fromLayout.clear();
-    }
     if (level == 1 && m_level >= 2) {
         // A desktop with one window has no useful single-desktop view. Keep
         // the all-desktop state instead of zooming into a lone window.
@@ -470,6 +494,7 @@ void FoloniumOverviewEffect::setLevel(int level)
             return;
         }
         switchToSelectedDesktop();
+        captureRealLayout();
     }
     m_level = level;
     Q_EMIT levelChanged();
