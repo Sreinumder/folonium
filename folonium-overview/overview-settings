@@ -13,6 +13,7 @@ Usage: $(basename "$0") <command> [value]
   titles on|off      show window title/icon bands
   padding <pixels>   gap around desktop cells (0 .. 96)
   gap <pixels>       extra gap around each window (0 .. 32)
+  design <name>      compact | balanced | spacious | minimal
   show               print the current values
 
 Settings live in kwinrc under [$GROUP].
@@ -59,6 +60,38 @@ case "${1:-}" in
             exit 2
         fi
         write WindowGap "$value"
+        ;;
+    design)
+        case "${2:-}" in
+            compact)
+                write Padding 4
+                write WindowGap 1
+                write ShowDesktopNumbers true
+                write ShowWindowTitles true
+                ;;
+            balanced)
+                write Padding 8
+                write WindowGap 2
+                write ShowDesktopNumbers true
+                write ShowWindowTitles true
+                ;;
+            spacious)
+                write Padding 16
+                write WindowGap 6
+                write ShowDesktopNumbers true
+                write ShowWindowTitles true
+                ;;
+            minimal)
+                write Padding 0
+                write WindowGap 0
+                write ShowDesktopNumbers false
+                write ShowWindowTitles false
+                ;;
+            *)
+                echo "design must be compact, balanced, spacious or minimal" >&2
+                exit 2
+                ;;
+        esac
         ;;
     show)
         printf 'numbers: %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key ShowDesktopNumbers --default true)"
