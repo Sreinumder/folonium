@@ -8,12 +8,14 @@
 #include <PlasmaActivities/Consumer>
 
 #include <QHash>
+#include <QVector>
 #include <QList>
 #include <QPointF>
 #include <QRectF>
 #include <QString>
 #include <QVariantMap>
 
+class QProcess;
 class QVariantAnimation;
 
 namespace KWin
@@ -34,6 +36,9 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(QVariantMap activityCells READ activityCells NOTIFY layoutChanged)
     Q_PROPERTY(QVariantList activityList READ activityList NOTIFY layoutChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
+    Q_PROPERTY(bool tabMode READ tabMode NOTIFY tabsChanged)
+    Q_PROPERTY(QVariantList tabs READ tabs NOTIFY tabsChanged)
+    Q_PROPERTY(int selectedTab READ selectedTab NOTIFY tabsChanged)
     Q_PROPERTY(bool showDesktopNumbers READ showDesktopNumbers NOTIFY settingsChanged)
     Q_PROPERTY(bool showWindowTitles READ showWindowTitles NOTIFY settingsChanged)
     Q_PROPERTY(int padding READ padding NOTIFY settingsChanged)
@@ -64,6 +69,9 @@ public:
     QVariantMap activityCells() const { return m_activityCells; }
     QVariantList activityList() const { return m_activityList; }
     QString selectedId() const { return m_selectedId; }
+    bool tabMode() const { return m_tabMode; }
+    QVariantList tabs() const { return m_tabs; }
+    int selectedTab() const { return m_selectedTab; }
     bool showDesktopNumbers() const { return m_showDesktopNumbers; }
     bool showWindowTitles() const { return m_showWindowTitles; }
     int padding() const { return m_padding; }
@@ -81,6 +89,7 @@ Q_SIGNALS:
     void layoutChanged();
     void selectedChanged();
     void settingsChanged();
+    void tabsChanged();
 
 private:
     void loadSettings();
@@ -105,6 +114,12 @@ private:
     void selectWindowAtPointer();
     QString windowAtPointer() const;
     void setSelected(const QString &id);
+    void enterTabMode();
+    void exitTabMode();
+    void requestTabs(EffectWindow *window);
+    void requestActivateTab(int index);
+    void layoutTabs();
+    void selectTabAtPointer();
     void toggleMonocleUnderCursor();
     void warpToWindow(EffectWindow *window);
     bool eligible(EffectWindow *window, bool anyActivity = false) const;
@@ -135,6 +150,12 @@ private:
     KActivities::Consumer m_activityConsumer;
     QHash<QString, QRectF> m_rects;
     QString m_selectedId;
+    bool m_tabMode = false;
+    QVariantList m_tabs;
+    QVector<QRectF> m_tabRects;
+    int m_selectedTab = 0;
+    QString m_tabWindowId;
+    QProcess *m_tabProcess = nullptr;
     QVariantAnimation *m_animation = nullptr;
 };
 

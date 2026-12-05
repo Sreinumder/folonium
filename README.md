@@ -73,6 +73,10 @@ Uninstalling:
     cells; empty desktops are left out.
   - Pinch further to show Plasma activities as cells, with that activity's
     current-desktop windows.
+  - From state 1, pinch out over a window to show its application tabs and
+    activate one on release. Tabs are provided through AT-SPI; Helium needs
+    `--force-renderer-accessibility`, LibreWolf and Dolphin expose tabs once
+    accessibility is enabled.
   - While pinched, an accelerated virtual focus pointer follows the raw gesture
     delta, so horizontal, vertical and diagonal movement all select a window.
   - Relax the pinch while pointing at another desktop to zoom back into that

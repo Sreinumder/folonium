@@ -170,18 +170,36 @@ One pinch gesture does everything:
 3. **Pinch in further** — level 3: Plasma activities are packed into cells.
    Each cell shows the current desktop's windows for that activity. The current
    activity is highlighted by its name colour.
-3. **Move while pinched** — an accelerated virtual focus pointer follows the
+4. **From level 1, pinch out over the selected window** — state 0: the
+   window's tabs are shown as cards. Move the pointer to choose a tab and
+   release to activate it. Pinching back in returns to level 1.
+5. **Move while pinched** — an accelerated virtual focus pointer follows the
    raw gesture delta. Selection is the window nearest the pointer, so
    horizontal, vertical and diagonal movement all work.
-4. **Relax the pinch while pointing at another desktop** — the overview zooms
+6. **Relax the pinch while pointing at another desktop** — the overview zooms
    back into that desktop at level 1 and keeps the selected window highlighted.
    A desktop with only one window stays in level 2 instead of opening a
    pointless single-window level 1. Pinching in again can return to level 2.
    The exit animation plays on the selected window's desktop, not the one the
    gesture started from.
-5. **Lift the fingers** — the selected window is focused and the pointer moves
+7. **Lift the fingers** — the selected window is focused and the pointer moves
    onto it. Releasing before the gesture has meaningfully opened cancels it
    instead, so tiny accidental pinches do nothing.
+
+### State 0 tab prerequisites
+
+Tabs are read through AT-SPI by the installed `folonium-tabs` helper. The
+overview enables the accessibility bus itself, but the applications must expose
+their tab bars:
+
+- **Helium** needs `--force-renderer-accessibility`. `install.sh` adds it to
+  `~/.config/helium-browser-flags.conf`; restart Helium once.
+- **LibreWolf** works once the AT-SPI bus is enabled; restart it if its tabs do
+  not appear.
+- **Dolphin** works once the AT-SPI bus is enabled; restart it if necessary.
+
+Tab extraction is app-side state, so a window with no exposed AT-SPI tab list
+simply stays in level 1.
 
 There is no quick-switch mode, no arrow chips and no persistent overview state:
 the gesture is over when the fingers are lifted. Only the current gesture

@@ -64,6 +64,7 @@ check_sources() {
         "$REPO/folonium-overview/OverviewEffect.cpp" \
         "$REPO/folonium-overview/main.cpp" \
         "$REPO/folonium-overview/overview-settings" \
+        "$REPO/folonium-overview/folonium-tabs" \
         "$REPO/folonium-overview/qml/Overview.qml" \
         "$REPO/folonium-saver/folonium_saver.py"; do
         [ -f "$f" ] || die "missing $f"
@@ -97,6 +98,7 @@ install_overview_settings() {
     say "Installing overview settings helper to $BIN_DIR/folonium-overview-settings"
     install -d -- "$BIN_DIR"
     install -m 755 -- "$REPO/folonium-overview/overview-settings" "$BIN_DIR/folonium-overview-settings"
+    install -m 755 -- "$REPO/folonium-overview/folonium-tabs" "$BIN_DIR/folonium-tabs"
 }
 
 install_saver() {
@@ -217,6 +219,23 @@ clear_folonium_cache() {
     fi
 }
 
+enable_tab_accessibility() {
+    # State 0 reads tabs through AT-SPI. Turn the bus on at startup and, when
+    # Helium is installed, add the flag its wrapper reads on the next launch.
+    if command -v busctl >/dev/null 2>&1; then
+        busctl --user set-property org.a11y.Bus /org/a11y/bus \
+            org.a11y.Status IsEnabled b true >/dev/null 2>&1 || true
+    fi
+    if [ -x /opt/helium-browser-bin/helium ]; then
+        local flags=$CONFIG/helium-browser-flags.conf
+        install -d -- "$(dirname -- "$flags")"
+        touch "$flags"
+        if ! grep -qxF -- '--force-renderer-accessibility' "$flags"; then
+            printf '%s\n' '# Folonium overview tab provider' '--force-renderer-accessibility' >> "$flags"
+        fi
+    fi
+}
+
 build_overview_effect() {
     local src=$REPO/folonium-overview
     if [ ! -d "$src" ]; then
@@ -278,6 +297,7 @@ install_all() {
     install_script
     install_settings_app
     install_overview_settings
+    enable_tab_accessibility
     build_overview_effect
     # The old QML package used the same id; the compiled plugin replaces it.
     rm -rf -- "$OLD_EFFECT_DIR"
@@ -333,7 +353,7 @@ uninstall_all() {
     rm -rf -- "$SCRIPT_DIR" "$OLD_EFFECT_DIR" "$SAVER_DIR"
     rm -rf -- "${XDG_RUNTIME_DIR:-/tmp}"/folonium-load.* 2>/dev/null || true
     rm -f -- "$SERVICE_FILE" "$SETTINGS_APP"
-    rm -f -- "$BIN_DIR/folonium-overview-settings"
+    rm -f -- "$BIN_DIR/folonium-overview-settings" "$BIN_DIR/folonium-tabs"
     rm -f -- "$PLUGIN_DIR/kwin/effects/plugins/foloniumoverview.so"
     rm -f -- "$CONFIG/environment.d/folonium.conf" "$CONFIG/plasma-workspace/env/folonium.sh"
 

@@ -13,9 +13,14 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDBusVariant>
 #include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QUuid>
 #include <QVariantAnimation>
@@ -41,6 +46,8 @@ constexpr qreal kAllDesktopsScale = 0.80;    // below this pinch scale, show eve
 constexpr qreal kBackToDesktopScale = 0.84;  // relaxing above this zooms into the selected desktop
 constexpr qreal kActivitiesScale = 0.72;     // below this pinch scale, show activities
 constexpr qreal kBackToDesktopsScale = 0.76; // relaxing above this returns to the all-desktop state
+constexpr qreal kTabsScale = 1.02;           // pinch out from state 1 to show tabs
+constexpr qreal kTabsExitScale = 0.995;      // pinch back in to leave the tab view
 constexpr qreal kCommitProgress = 0.12;      // release below this is a cancel
 constexpr qreal kSnapProgress = 0.15;        // once past this, settle fully into state 1
 constexpr qreal kZoomInDelta = 0.008;        // relax this much from the minimum to zoom in
@@ -108,6 +115,15 @@ void hideKittyPanel()
     });
 }
 
+QString tabProviderPath()
+{
+    QString path = QStandardPaths::findExecutable(QStringLiteral("folonium-tabs"));
+    if (path.isEmpty()) {
+        path = QDir::homePath() + QStringLiteral("/.local/bin/folonium-tabs");
+    }
+    return path;
+}
+
 // Monocle keeps every window at the same full-screen geometry. For the
 // overview we give each one a slot inside `area`, so the stack becomes a
 // spatial structure that the focus pointer can traverse.
@@ -147,6 +163,16 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
     setViewCachingEnabled(true);
     setSource(QUrl(QStringLiteral("qrc:/folonium/overview/qml/Overview.qml")));
     input()->installInputEventSpy(this);
+
+    // The tab provider (state 0) needs the AT-SPI accessibility bus. Ask for
+    // it at startup instead of depending on a screen-reader session.
+    QDBusMessage accessibility = QDBusMessage::createMethodCall(
+        QStringLiteral("org.a11y.Bus"), QStringLiteral("/org/a11y/bus"),
+        QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Set"));
+    accessibility << QStringLiteral("org.a11y.Status") << QStringLiteral("IsEnabled")
+                  << QVariant::fromValue(QDBusVariant(true));
+    QDBusConnection::sessionBus().asyncCall(accessibility);
+
     loadSettings();
 
     m_animation = new QVariantAnimation(this);
@@ -300,6 +326,12 @@ void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *
         }
     }
 
+    if (m_level == 1 && !m_tabMode && event->scale > kTabsScale) {
+        enterTabMode();
+    } else if (m_tabMode && event->scale < kTabsExitScale) {
+        exitTabMode();
+    }
+
     if (!m_progressSettled) {
         const qreal progress = progressForScale(event->scale);
         setProgress(progress);
@@ -349,6 +381,9 @@ void FoloniumOverviewEffect::pinchGestureCancelled(PointerPinchGestureCancelEven
     m_monocleGesture = false;
     m_progressSettled = false;
     m_velocity = QPointF();
+    if (m_tabMode) {
+        exitTabMode();
+    }
     if (m_open) {
         closeOverview(false);
     }
@@ -425,6 +460,21 @@ void FoloniumOverviewEffect::closeOverview(bool commit)
 
 void FoloniumOverviewEffect::commitSelection()
 {
+    if (m_tabMode) {
+        EffectWindow *window = effects->findWindow(QUuid(m_tabWindowId));
+        if (!window) {
+            window = effects->findWindow(QUuid(m_selectedId));
+        }
+        if (window) {
+            if (window->isMinimized()) {
+                window->setMinimized(false);
+            }
+            effects->activateWindow(window);
+            warpToWindow(window);
+            requestActivateTab(m_selectedTab);
+        }
+        return;
+    }
     if (m_selectedId.isEmpty()) {
         return;
     }
@@ -527,6 +577,9 @@ void FoloniumOverviewEffect::setLevel(int level)
     if (m_level == level) {
         return;
     }
+    if (level >= 2 && m_tabMode) {
+        exitTabMode();
+    }
     if (level == 1 && m_level >= 2) {
         // A desktop with one window has no useful level-1 overview. Stay in
         // the all-desktop view; release still focuses the window on it.
@@ -572,6 +625,17 @@ void FoloniumOverviewEffect::animationFinished()
         }
         m_commitOnClose = false;
         m_progressSettled = false;
+        m_tabMode = false;
+        m_tabs.clear();
+        m_tabRects.clear();
+        m_selectedTab = 0;
+        m_tabWindowId.clear();
+        if (m_tabProcess) {
+            m_tabProcess->kill();
+            m_tabProcess->deleteLater();
+            m_tabProcess = nullptr;
+        }
+        Q_EMIT tabsChanged();
         setState(State::Normal);
         setRunning(false);
         m_level = 0;
@@ -907,7 +971,9 @@ void FoloniumOverviewEffect::anchorPointer()
     const LogicalOutput *activeScreen = effects->activeScreen();
     const QRectF screen = screenRectOf(const_cast<LogicalOutput *>(activeScreen));
     m_velocity = QPointF();
-    if (m_rects.contains(m_selectedId)) {
+    if (m_tabMode && m_selectedTab >= 0 && m_selectedTab < m_tabRects.size()) {
+        m_pointer = m_tabRects[m_selectedTab].center();
+    } else if (m_rects.contains(m_selectedId)) {
         m_pointer = m_rects.value(m_selectedId).center();
     } else if (!m_rects.isEmpty()) {
         m_pointer = m_rects.constBegin().value().center();
@@ -939,6 +1005,10 @@ void FoloniumOverviewEffect::moveFocusBy(const QPointF &delta)
         m_pointer.setY(std::clamp(m_pointer.y(), screen.top(), screen.bottom()));
     }
 
+    if (m_tabMode) {
+        selectTabAtPointer();
+        return;
+    }
     selectWindowAtPointer();
 }
 
@@ -1008,6 +1078,201 @@ void FoloniumOverviewEffect::setSelected(const QString &id)
     m_selectedId = id;
     Q_EMIT selectedChanged();
     effects->addRepaintFull();
+}
+
+void FoloniumOverviewEffect::enterTabMode()
+{
+    if (m_tabMode) {
+        return;
+    }
+    EffectWindow *window = effects->findWindow(QUuid(m_selectedId));
+    if (!window) {
+        return;
+    }
+    m_tabMode = true;
+    m_tabWindowId = window->internalId().toString();
+    m_tabs.clear();
+    m_tabRects.clear();
+    m_selectedTab = 0;
+    Q_EMIT tabsChanged();
+    requestTabs(window);
+    effects->addRepaintFull();
+}
+
+void FoloniumOverviewEffect::exitTabMode()
+{
+    if (!m_tabMode) {
+        return;
+    }
+    m_tabMode = false;
+    m_tabs.clear();
+    m_tabRects.clear();
+    m_selectedTab = 0;
+    m_tabWindowId.clear();
+    if (m_tabProcess) {
+        m_tabProcess->kill();
+        m_tabProcess->deleteLater();
+        m_tabProcess = nullptr;
+    }
+    Q_EMIT tabsChanged();
+    anchorPointer();
+    effects->addRepaintFull();
+}
+
+void FoloniumOverviewEffect::requestTabs(EffectWindow *window)
+{
+    if (!window) {
+        return;
+    }
+    const QString path = tabProviderPath();
+    if (path.isEmpty()) {
+        return;
+    }
+    if (m_tabProcess) {
+        m_tabProcess->kill();
+        m_tabProcess->deleteLater();
+        m_tabProcess = nullptr;
+    }
+
+    auto *process = new QProcess(this);
+    m_tabProcess = process;
+    const QString windowId = window->internalId().toString();
+    connect(process, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+            this, [this, process, windowId](int, QProcess::ExitStatus) {
+                if (process != m_tabProcess) {
+                    return;
+                }
+                m_tabProcess = nullptr;
+                process->deleteLater();
+                if (!m_tabMode || m_tabWindowId != windowId) {
+                    return;
+                }
+
+                const QByteArray output = process->readAllStandardOutput();
+                QJsonParseError error;
+                const QJsonDocument document = QJsonDocument::fromJson(output, &error);
+                if (error.error != QJsonParseError::NoError || !document.isArray()) {
+                    return;
+                }
+
+                m_tabs.clear();
+                m_tabRects.clear();
+                const QJsonArray array = document.array();
+                for (const QJsonValue &value : array) {
+                    const QJsonObject object = value.toObject();
+                    QVariantMap tab;
+                    tab.insert(QStringLiteral("index"), object.value(QStringLiteral("index")).toInt());
+                    tab.insert(QStringLiteral("title"), object.value(QStringLiteral("title")).toString());
+                    tab.insert(QStringLiteral("active"), object.value(QStringLiteral("active")).toBool());
+                    m_tabs.append(tab);
+                }
+                if (m_tabs.isEmpty()) {
+                    exitTabMode();
+                    return;
+                }
+                layoutTabs();
+                Q_EMIT tabsChanged();
+                effects->addRepaintFull();
+            });
+
+    process->start(path, {QStringLiteral("--pid"), QString::number(window->pid()),
+                          QStringLiteral("--title"), window->caption()});
+}
+
+void FoloniumOverviewEffect::layoutTabs()
+{
+    if (m_tabs.isEmpty()) {
+        return;
+    }
+    const LogicalOutput *activeScreen = effects->activeScreen();
+    const QRectF screen = screenRectOf(const_cast<LogicalOutput *>(activeScreen));
+    if (!screen.isValid() || screen.isEmpty()) {
+        return;
+    }
+
+    const int count = m_tabs.size();
+    const int columns = std::min(4, std::max(1, int(std::ceil(std::sqrt(qreal(count))))));
+    const int rows = (count + columns - 1) / columns;
+    const qreal gap = 10.0;
+    const qreal marginX = screen.width() * 0.06;
+    const qreal marginY = screen.height() * 0.10;
+    const qreal cellW = std::min(360.0, (screen.width() - 2.0 * marginX - (columns - 1) * gap) / columns);
+    const qreal cellH = std::max(44.0, std::min(86.0,
+        (screen.height() - 2.0 * marginY - (rows - 1) * gap) / std::max(1, rows)));
+    const qreal totalW = columns * cellW + (columns - 1) * gap;
+    const qreal totalH = rows * cellH + (rows - 1) * gap;
+    const qreal startX = screen.x() + (screen.width() - totalW) / 2;
+    const qreal startY = screen.y() + (screen.height() - totalH) / 2;
+
+    m_tabRects.clear();
+    int active = 0;
+    for (int i = 0; i < m_tabs.size(); ++i) {
+        QVariantMap tab = m_tabs[i].toMap();
+        if (tab.value(QStringLiteral("active")).toBool()) {
+            active = i;
+        }
+        const int column = i % columns;
+        const int row = i / columns;
+        const QRectF rect(startX + column * (cellW + gap),
+                          startY + row * (cellH + gap), cellW, cellH);
+        m_tabRects.append(rect);
+        tab.insert(QStringLiteral("x"), rect.x());
+        tab.insert(QStringLiteral("y"), rect.y());
+        tab.insert(QStringLiteral("w"), rect.width());
+        tab.insert(QStringLiteral("h"), rect.height());
+        m_tabs[i] = tab;
+    }
+    m_selectedTab = std::clamp(active, 0, std::max(0, int(m_tabRects.size()) - 1));
+    if (m_selectedTab >= 0 && m_selectedTab < m_tabRects.size()) {
+        m_pointer = m_tabRects[m_selectedTab].center();
+    }
+    m_velocity = QPointF();
+}
+
+void FoloniumOverviewEffect::selectTabAtPointer()
+{
+    if (m_tabRects.isEmpty()) {
+        return;
+    }
+    int best = 0;
+    qreal bestDistance = std::numeric_limits<qreal>::max();
+    for (int i = 0; i < m_tabRects.size(); ++i) {
+        const QRectF &rect = m_tabRects[i];
+        const qreal dx = m_pointer.x() < rect.left()
+            ? rect.left() - m_pointer.x()
+            : (m_pointer.x() > rect.right() ? m_pointer.x() - rect.right() : 0.0);
+        const qreal dy = m_pointer.y() < rect.top()
+            ? rect.top() - m_pointer.y()
+            : (m_pointer.y() > rect.bottom() ? m_pointer.y() - rect.bottom() : 0.0);
+        const qreal distance = std::hypot(dx, dy);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = i;
+        }
+    }
+    if (best != m_selectedTab) {
+        m_selectedTab = best;
+        Q_EMIT tabsChanged();
+        effects->addRepaintFull();
+    }
+}
+
+void FoloniumOverviewEffect::requestActivateTab(int index)
+{
+    if (index < 0) {
+        return;
+    }
+    EffectWindow *window = effects->findWindow(QUuid(m_tabWindowId));
+    if (!window) {
+        return;
+    }
+    const QString path = tabProviderPath();
+    if (path.isEmpty()) {
+        return;
+    }
+    QProcess::startDetached(path, {QStringLiteral("--pid"), QString::number(window->pid()),
+                                   QStringLiteral("--title"), window->caption(),
+                                   QStringLiteral("--activate"), QString::number(index)});
 }
 
 void FoloniumOverviewEffect::warpToWindow(EffectWindow *window)

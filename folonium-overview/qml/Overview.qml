@@ -30,6 +30,8 @@ Item {
     readonly property real p: effect.progress
     readonly property real zoom: effect.zoom
     readonly property int level: effect.level
+    readonly property bool tabMode: effect.tabMode
+    readonly property int selectedTab: effect.selectedTab
     readonly property int pad: effect.padding
     readonly property bool showNumbers: effect.showDesktopNumbers
     readonly property bool showTitles: effect.showWindowTitles
@@ -212,8 +214,9 @@ Item {
             y: root.cy + (tile.ly - root.screenY - root.cy) * root.zoom
             width: tile.lw * root.zoom
             height: tile.lh * root.zoom
-            opacity: present ? (selected ? 1 : (1 - 0.32 * root.p)) *
-                              (startLr !== undefined ? 1 : root.p) : 0
+            opacity: (root.tabMode ? 0.14 : 1) *
+                     (present ? (selected ? 1 : (1 - 0.32 * root.p)) *
+                              (startLr !== undefined ? 1 : root.p) : 0)
             scale: selected ? (1 + 0.03 * root.p) : 1
             transformOrigin: Item.Center
             z: selected ? 2 : 1 + Math.min(0.9, window.stackingOrder / 10000)
@@ -371,6 +374,66 @@ Item {
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: root.layoutCurve
                 }
+            }
+        }
+    }
+
+    // Tab view (state 0). The tab provider fills effect.tabs; the same focus
+    // pointer selects a card.
+    Rectangle {
+        anchors.fill: parent
+        color: "black"
+        opacity: root.tabMode ? 0.55 : 0
+        z: 4.5
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 180
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.layoutCurve
+            }
+        }
+    }
+
+    Repeater {
+        model: root.tabMode ? effect.tabs : []
+
+        delegate: Rectangle {
+            required property var modelData
+
+            readonly property bool selected: modelData.index === effect.selectedTab
+
+            x: modelData.x - root.screenX
+            y: modelData.y - root.screenY
+            width: modelData.w
+            height: modelData.h
+            z: 6
+            radius: Math.min(9, height * 0.16)
+            color: selected ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.92)
+                            : Qt.rgba(0, 0, 0, 0.84)
+            border.width: selected ? 3 : 1
+            border.color: selected ? root.accent : Qt.rgba(1, 1, 1, 0.22)
+
+            Text {
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                anchors.rightMargin: 28
+                verticalAlignment: Text.AlignVCenter
+                text: modelData.title
+                color: "white"
+                font.pixelSize: 13
+                elide: Text.ElideRight
+            }
+
+            Rectangle {
+                visible: modelData.active
+                width: 7
+                height: 7
+                radius: 3.5
+                anchors.right: parent.right
+                anchors.rightMargin: 11
+                anchors.verticalCenter: parent.verticalCenter
+                color: root.accent
             }
         }
     }

@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""List or activate application tabs through AT-SPI.
+
+Usage:
+  folonium-tabs --pid PID [--title TITLE]            -> JSON tab list
+  folonium-tabs --pid PID [--title TITLE] --activate INDEX
+
+The provider targets the shallowest AT-SPI page-tab list in the matching
+application window. It is intentionally small and app-agnostic: browsers and
+Dolphin expose their tab bars this way when accessibility is enabled.
+"""
+import argparse
+import json
+import sys
+
+try:
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+except Exception as exc:  # pragma: no cover - reported to the caller
+    print(f"atspi unavailable: {exc}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def walk(node, depth=0):
+    yield node, depth
+    try:
+        count = node.get_child_count()
+    except Exception:
+        return
+    for i in range(count):
+        try:
+            child = node.get_child_at_index(i)
+        except Exception:
+            continue
+        yield from walk(child, depth + 1)
+
+
+def app_for_pid(pid):
+    desktop = Atspi.get_desktop(0)
+    for i in range(desktop.get_child_count()):
+        app = desktop.get_child_at_index(i)
+        try:
+            if app.get_process_id() == pid:
+                return app
+        except Exception:
+            continue
+    return None
+
+
+def frame_for_title(app, title):
+    frames = []
+    for node, _depth in walk(app):
+        try:
+            if node.get_role_name() in ("frame", "window", "dialog"):
+                frames.append(node)
+        except Exception:
+            continue
+    if not frames:
+        return None
+    if title:
+        needle = title.strip().lower()
+        exact = [f for f in frames if f.get_name().strip().lower() == needle]
+        if exact:
+            return exact[0]
+        partial = [f for f in frames if needle and needle in f.get_name().strip().lower()]
+        if partial:
+            return partial[0]
+    return frames[0]
+
+
+def tab_list_for(root):
+    best = None
+    for node, depth in walk(root):
+        try:
+            if node.get_role_name() != "page tab list":
+                continue
+            tabs = []
+            for i in range(node.get_child_count()):
+                child = node.get_child_at_index(i)
+                if child.get_role_name() == "page tab":
+                    tabs.append(child)
+            if tabs and (best is None or depth < best[0]):
+                best = (depth, node, tabs)
+        except Exception:
+            continue
+    return (best[1], best[2]) if best else (None, [])
+
+
+def selected_index(tab_list, tabs):
+    try:
+        selection = tab_list.get_selection_iface()
+        if selection and selection.get_n_selected_children() > 0:
+            selected = selection.get_selected_child(0)
+            return selected.get_index_in_parent()
+    except Exception:
+        pass
+    for i, tab in enumerate(tabs):
+        try:
+            states = tab.get_state_set()
+            if states.contains(Atspi.StateType.SELECTED):
+                return i
+        except Exception:
+            continue
+    return 0
+
+
+def activate(tab, index):
+    try:
+        action = tab.get_action_iface()
+        if action:
+            for i in range(action.get_n_actions()):
+                name = action.get_action_name(i)
+                if name in ("Press", "Activate", "Select", "Click"):
+                    return action.do_action(i)
+            return action.do_action(0)
+    except Exception:
+        pass
+    try:
+        action = tab.get_action_iface()
+        if action:
+            return action.do_action(0)
+    except Exception:
+        pass
+    return False
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pid", type=int, required=True)
+    parser.add_argument("--title", default="")
+    parser.add_argument("--activate", type=int)
+    args = parser.parse_args()
+
+    app = app_for_pid(args.pid)
+    if app is None:
+        print("application not found in AT-SPI", file=sys.stderr)
+        raise SystemExit(1)
+
+    frame = frame_for_title(app, args.title) or app
+    tabs_node, tabs = tab_list_for(frame)
+    if tabs_node is None:
+        print("[]")
+        return
+
+    if args.activate is not None:
+        if args.activate < 0 or args.activate >= len(tabs):
+            raise SystemExit(1)
+        print("true" if activate(tabs[args.activate], args.activate) else "false")
+        return
+
+    active = selected_index(tabs_node, tabs)
+    result = []
+    for i, tab in enumerate(tabs):
+        try:
+            name = tab.get_name()
+        except Exception:
+            name = ""
+        result.append({"index": i, "title": name, "active": i == active})
+    print(json.dumps(result, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
