@@ -44,11 +44,11 @@ constexpr int kFingers = 3;
 constexpr qreal kProgressStart = 0.995;      // any real pinch starts shrinking the windows
 constexpr qreal kProgressFull = 0.86;        // this pinch scale gives a fully open level 1
 constexpr qreal kAllDesktopsScale = 0.80;    // below this pinch scale, show every populated desktop
-constexpr qreal kBackToDesktopScale = 0.84;  // relaxing above this zooms into the selected desktop
+constexpr qreal kBackToDesktopScale = 0.92;  // relaxing this far returns from level 2 to level 1
 constexpr qreal kActivitiesScale = 0.72;     // below this pinch scale, show activities
-constexpr qreal kBackToDesktopsScale = 0.76; // relaxing above this returns to the all-desktop state
+constexpr qreal kBackToDesktopsScale = 0.79; // relaxing this far returns from activities to desktops
 constexpr qreal kTabsScale = 1.02;           // pinch out from state 1 to show tabs
-constexpr qreal kTabsExitScale = 0.995;      // pinch back in to leave the tab view
+constexpr qreal kTabsExitScale = 0.94;       // pinch this far back in to leave the tab view
 constexpr qreal kCommitProgress = 0.12;      // release below this is a cancel
 constexpr qreal kSnapProgress = 0.15;        // once past this, settle fully into state 1
 constexpr qreal kZoomInDelta = 0.008;        // relax this much from the minimum to zoom in
@@ -298,6 +298,7 @@ void FoloniumOverviewEffect::pinchGestureBegin(PointerPinchGestureBeginEvent *ev
     m_monocleGesture = false;
     m_gestureBlocked = false;
     m_progressSettled = false;
+    m_selectionMoved = false;
     m_minScale = 1.0;
     m_velocity = QPointF();
 }
@@ -333,7 +334,8 @@ void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *
 
     // Tab view works from either the single-desktop or all-desktop level, so a
     // single-window desktop can still jump from level 2 to its tabs.
-    if (!m_tabMode && m_level <= 2 && event->scale > kTabsScale) {
+    const qreal tabsEnterScale = m_selectionMoved ? 1.05 : kTabsScale;
+    if (!m_tabMode && m_level <= 2 && event->scale > tabsEnterScale) {
         enterTabMode();
     } else if (m_tabMode && event->scale < kTabsExitScale) {
         exitTabMode();
@@ -344,7 +346,7 @@ void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *
             setLevel(3);
         } else if (m_level >= 3 && event->scale > kBackToDesktopsScale) {
             setLevel(2);
-        } else if (event->scale < kAllDesktopsScale) {
+        } else if (event->scale < (m_selectionMoved ? 0.76 : kAllDesktopsScale)) {
             setLevel(2);
         } else if (m_level == 2 && event->scale > kBackToDesktopScale &&
                    event->scale > m_minScale + kZoomInDelta) {
@@ -681,8 +683,8 @@ void FoloniumOverviewEffect::animationFinished()
         m_progressSettled = false;
         m_tabMode = false;
         m_tabs.clear();
+        m_tabRects.clear();
         m_selectedTab = 0;
-        m_tabStep = 0.0;
         m_tabWindowId.clear();
         m_tabAppIcon.clear();
         if (m_tabActivateTimer) {
@@ -1033,7 +1035,9 @@ void FoloniumOverviewEffect::anchorPointer()
     const LogicalOutput *activeScreen = effects->activeScreen();
     const QRectF screen = screenRectOf(const_cast<LogicalOutput *>(activeScreen));
     m_velocity = QPointF();
-    if (m_rects.contains(m_selectedId)) {
+    if (m_tabMode && m_selectedTab >= 0 && m_selectedTab < m_tabRects.size()) {
+        m_pointer = m_tabRects[m_selectedTab].center();
+    } else if (m_rects.contains(m_selectedId)) {
         m_pointer = m_rects.value(m_selectedId).center();
     } else if (!m_rects.isEmpty()) {
         m_pointer = m_rects.constBegin().value().center();
@@ -1045,20 +1049,6 @@ void FoloniumOverviewEffect::anchorPointer()
 void FoloniumOverviewEffect::moveFocusBy(const QPointF &delta)
 {
     if (!m_open || delta.isNull()) {
-        return;
-    }
-
-    if (m_tabMode) {
-        // Tab switching is a discrete step, not a pointer drag: it responds
-        // immediately and wraps around at the ends.
-        const qreal movement = std::abs(delta.x()) >= std::abs(delta.y()) ? delta.x() : delta.y();
-        m_tabStep += movement;
-        constexpr qreal kTabStep = 24.0;
-        while (std::abs(m_tabStep) >= kTabStep) {
-            const int direction = m_tabStep < 0 ? -1 : 1;
-            m_tabStep -= direction * kTabStep;
-            stepTab(direction);
-        }
         return;
     }
 
@@ -1079,6 +1069,10 @@ void FoloniumOverviewEffect::moveFocusBy(const QPointF &delta)
         m_pointer.setY(std::clamp(m_pointer.y(), screen.top(), screen.bottom()));
     }
 
+    if (m_tabMode) {
+        selectTabAtPointer();
+        return;
+    }
     selectWindowAtPointer();
 }
 
@@ -1146,6 +1140,9 @@ void FoloniumOverviewEffect::setSelected(const QString &id)
         return;
     }
     m_selectedId = id;
+    if (m_open && !m_tabMode) {
+        m_selectionMoved = true;
+    }
     Q_EMIT selectedChanged();
     if (m_open && !m_tabMode && m_tabPrefetchTimer) {
         m_tabPrefetchTimer->start();
@@ -1187,7 +1184,7 @@ void FoloniumOverviewEffect::enterTabMode()
     m_tabMode = true;
     m_tabWindowId = windowId;
     m_tabAppIcon = window->window() ? window->window()->resourceClass() : QString();
-    m_tabStep = 0.0;
+    m_tabRects.clear();
     m_selectedTab = 0;
 
     if (m_tabCache.contains(windowId)) {
@@ -1216,8 +1213,8 @@ void FoloniumOverviewEffect::exitTabMode()
     }
     m_tabMode = false;
     m_tabs.clear();
+    m_tabRects.clear();
     m_selectedTab = 0;
-    m_tabStep = 0.0;
     m_tabWindowId.clear();
     m_tabAppIcon.clear();
     if (m_tabActivateTimer) {
@@ -1280,6 +1277,8 @@ void FoloniumOverviewEffect::requestTabs(EffectWindow *window)
                     tab.insert(QStringLiteral("index"), object.value(QStringLiteral("index")).toInt());
                     tab.insert(QStringLiteral("title"), object.value(QStringLiteral("title")).toString());
                     tab.insert(QStringLiteral("active"), object.value(QStringLiteral("active")).toBool());
+                    tab.insert(QStringLiteral("icon"), object.value(QStringLiteral("icon")).toString());
+                    tab.insert(QStringLiteral("media"), object.value(QStringLiteral("media")).toBool());
                     tabs.append(tab);
                 }
                 m_tabCache.insert(windowId, tabs);
@@ -1323,6 +1322,7 @@ void FoloniumOverviewEffect::layoutTabs()
     const qreal startY = screen.isValid() ? screen.y() + (screen.height() - totalH) / 2 : (screen.height() - totalH) / 2;
 
     int active = 0;
+    m_tabRects.clear();
     for (int i = 0; i < m_tabs.size(); ++i) {
         QVariantMap tab = m_tabs[i].toMap();
         if (tab.value(QStringLiteral("active")).toBool()) {
@@ -1330,28 +1330,51 @@ void FoloniumOverviewEffect::layoutTabs()
         }
         const int column = i % columns;
         const int row = i / columns;
-        tab.insert(QStringLiteral("x"), startX + column * (cellW + gap));
-        tab.insert(QStringLiteral("y"), startY + row * (cellH + gap));
-        tab.insert(QStringLiteral("w"), cellW);
-        tab.insert(QStringLiteral("h"), cellH);
+        const QRectF rect(startX + column * (cellW + gap),
+                          startY + row * (cellH + gap), cellW, cellH);
+        m_tabRects.append(rect);
+        tab.insert(QStringLiteral("x"), rect.x());
+        tab.insert(QStringLiteral("y"), rect.y());
+        tab.insert(QStringLiteral("w"), rect.width());
+        tab.insert(QStringLiteral("h"), rect.height());
         m_tabs[i] = tab;
     }
     m_selectedTab = std::clamp(active, 0, int(m_tabs.size()) - 1);
-    m_tabStep = 0.0;
+    if (m_selectedTab >= 0 && m_selectedTab < m_tabRects.size()) {
+        m_pointer = m_tabRects[m_selectedTab].center();
+    }
+    m_velocity = QPointF();
 }
 
-void FoloniumOverviewEffect::stepTab(int delta)
+void FoloniumOverviewEffect::selectTabAtPointer()
 {
-    if (m_tabs.isEmpty() || delta == 0) {
+    if (m_tabRects.isEmpty()) {
         return;
     }
-    const int count = m_tabs.size();
-    m_selectedTab = ((m_selectedTab + delta) % count + count) % count;
-    Q_EMIT tabsChanged();
-    if (m_tabActivateTimer) {
-        m_tabActivateTimer->start();
+    int best = 0;
+    qreal bestDistance = std::numeric_limits<qreal>::max();
+    for (int i = 0; i < m_tabRects.size(); ++i) {
+        const QRectF &rect = m_tabRects[i];
+        const qreal dx = m_pointer.x() < rect.left()
+            ? rect.left() - m_pointer.x()
+            : (m_pointer.x() > rect.right() ? m_pointer.x() - rect.right() : 0.0);
+        const qreal dy = m_pointer.y() < rect.top()
+            ? rect.top() - m_pointer.y()
+            : (m_pointer.y() > rect.bottom() ? m_pointer.y() - rect.bottom() : 0.0);
+        const qreal distance = std::hypot(dx, dy);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = i;
+        }
     }
-    effects->addRepaintFull();
+    if (best != m_selectedTab) {
+        m_selectedTab = best;
+        Q_EMIT tabsChanged();
+        if (m_tabActivateTimer) {
+            m_tabActivateTimer->start();
+        }
+        effects->addRepaintFull();
+    }
 }
 
 void FoloniumOverviewEffect::requestActivateTab(int index)

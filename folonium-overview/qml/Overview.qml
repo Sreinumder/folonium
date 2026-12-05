@@ -490,6 +490,7 @@ Item {
 
             readonly property bool selected: modelData.index === effect.selectedTab
             readonly property bool hasIcon: root.tabAppIcon !== ""
+            readonly property string tabIcon: modelData.icon ? String(modelData.icon) : ""
 
             x: modelData.x - root.screenX
             y: modelData.y - root.screenY
@@ -502,8 +503,19 @@ Item {
             border.width: selected ? 3 : 1
             border.color: selected ? root.accent : Qt.rgba(1, 1, 1, 0.22)
 
+            Image {
+                visible: parent.tabIcon !== ""
+                anchors.left: parent.left
+                anchors.leftMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                width: 20
+                height: 20
+                source: parent.tabIcon !== "" ? "file://" + parent.tabIcon : ""
+                fillMode: Image.PreserveAspectFit
+            }
+
             Kirigami.Icon {
-                visible: parent.hasIcon
+                visible: parent.tabIcon === "" && parent.hasIcon
                 anchors.left: parent.left
                 anchors.leftMargin: 11
                 anchors.verticalCenter: parent.verticalCenter
@@ -514,13 +526,24 @@ Item {
 
             Text {
                 anchors.fill: parent
-                anchors.leftMargin: parent.hasIcon ? 36 : 12
-                anchors.rightMargin: 26
+                anchors.leftMargin: (parent.tabIcon !== "" || parent.hasIcon) ? 38 : 12
+                anchors.rightMargin: 38
                 verticalAlignment: Text.AlignVCenter
                 text: modelData.title
                 color: "white"
                 font.pixelSize: 13
                 elide: Text.ElideRight
+            }
+
+            Kirigami.Icon {
+                visible: modelData.media === true
+                anchors.right: parent.right
+                anchors.rightMargin: parent.selected ? 24 : 10
+                anchors.verticalCenter: parent.verticalCenter
+                width: 14
+                height: 14
+                source: "audio-volume-high"
+                color: "white"
             }
 
             Rectangle {

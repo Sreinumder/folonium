@@ -172,10 +172,11 @@ One pinch gesture does everything:
    desktop's windows for that activity. The current activity is highlighted by
    its name colour. If no other activity has windows, level 3 is skipped.
 4. **Pinch out over the selected window (from level 1 or 2)** — state 0: the
-   window's tabs are arranged in a grid over its live preview. Moving
-   left/right or up/down steps through the tabs quickly and switches each tab
-   in the background, so the preview follows it. Releasing keeps that tab.
-   Pinching back in returns to the previous level.
+   window's tabs are arranged in a grid over its live preview. The virtual
+   pointer moves over the grid spatially, so diagonal and arbitrary movement
+   select the tab under it. The selected tab is switched in the background and
+   the preview follows it. Releasing keeps that tab. Pinching back in returns
+   to the previous level.
 5. **Move while pinched** — an accelerated virtual focus pointer follows the
    raw gesture delta. Selection is the window nearest the pointer, so
    horizontal, vertical and diagonal movement all work.
@@ -203,18 +204,24 @@ their tab bars:
 
 Tab extraction is app-side state, so a window with no exposed AT-SPI tab list
 does nothing on the tab gesture and stays in the current level. Tab lists are
-cached in the background, so the grid and preview appear immediately. AT-SPI
-does not expose browser favicons, so the cards show the application icon as a
-fallback; per-tab screenshots are intentionally not implemented. Switching tabs
-in an app that exposes no tab list would need an app-specific provider.
+cached in the background, so the grid and preview appear immediately.
+
+Tab titles come from AT-SPI. Favicons, URLs and the currently playing media tab
+are enriched through Plasma Browser Integration when it is connected. Helium
+already works; LibreWolf needs the Plasma Browser Integration extension enabled
+in its profile. The provider caches favicon PNGs under
+`~/.cache/folonium/tab-icons`. When no favicon is available, the app icon is
+used, and per-tab screenshots are intentionally not implemented.
 
 System Settings and Vesktop do not expose a page-tab list, so they stay in the
 current level unless a dedicated provider is added for their internal
 navigation.
 
-There is no quick-switch mode, no arrow chips and no persistent overview state:
-the gesture is over when the fingers are lifted. Only the current gesture
-matters. If there is only one window in total, the gesture does nothing,
+The level thresholds include hysteresis: entering a level is easy, while
+leaving it or moving deeper after the pointer has selected a window needs a
+little more pinch. There is no quick-switch mode, no arrow chips and no
+persistent overview state: the gesture is over when the fingers are lifted.
+Only the current gesture matters. If there is only one window in total, the gesture does nothing,
 because there is nothing to choose.
 
 If kitty's quick-access panel is running, the overview hides it when the

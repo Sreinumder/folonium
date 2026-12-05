@@ -10,7 +10,9 @@ application window. It is intentionally small and app-agnostic: browsers and
 Dolphin expose their tab bars this way when accessibility is enabled.
 """
 import argparse
+import hashlib
 import json
+import os
 import sys
 
 try:
@@ -125,6 +127,83 @@ def activate(tab, index):
     return False
 
 
+def _icon_cache_dir():
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    path = os.path.join(base, "folonium", "tab-icons")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _save_icon(icon, key):
+    """Convert KRunner's icon-data to a cached PNG. Returns "" on failure."""
+    try:
+        from PIL import Image
+    except Exception:
+        return ""
+    try:
+        width, height, rowstride, has_alpha, bits, channels, data = icon
+        if bits != 8 or channels not in (3, 4):
+            return ""
+        raw = bytes(bytearray(data))
+        if channels == 4:
+            image = Image.frombuffer("RGBA", (width, height), raw, "raw", "BGRA", rowstride, 1)
+        else:
+            image = Image.frombuffer("RGB", (width, height), raw, "raw", "BGR", rowstride, 1)
+        name = hashlib.sha1(raw).hexdigest() + ".png"
+        path = os.path.join(_icon_cache_dir(), name)
+        if not os.path.exists(path):
+            image.save(path, "PNG")
+        return path
+    except Exception:
+        return ""
+
+
+def _pbi_match(title):
+    try:
+        import dbus
+        bus = dbus.SessionBus()
+        obj = bus.get_object("org.kde.plasma.browser_integration", "/TabsRunner")
+        iface = dbus.Interface(obj, "org.kde.krunner1")
+        queries = [title]
+        if len(title) > 28:
+            queries.extend((title[:28], title[:18], title[:10]))
+        seen = set()
+        best = None
+        for query in queries:
+            query = query.strip()
+            if not query or query in seen:
+                continue
+            seen.add(query)
+            results = iface.Match(query)
+            for item in results:
+                item_title = str(item[1])
+                if item_title == title:
+                    return item
+                if best is None and (title.startswith(item_title) or item_title.startswith(title)):
+                    best = item
+            if best is not None:
+                return best
+    except Exception:
+        pass
+    return None
+
+
+def _media_info():
+    try:
+        import dbus
+        bus = dbus.SessionBus()
+        obj = bus.get_object("org.mpris.MediaPlayer2.plasma-browser-integration",
+                             "/org/mpris/MediaPlayer2")
+        props = dbus.Interface(obj, "org.freedesktop.DBus.Properties")
+        status = str(props.Get("org.mpris.MediaPlayer2.Player", "PlaybackStatus"))
+        if status != "Playing":
+            return (None, None)
+        metadata = props.Get("org.mpris.MediaPlayer2.Player", "Metadata")
+        return (str(metadata.get("xesam:title", "")), str(metadata.get("xesam:url", "")))
+    except Exception:
+        return (None, None)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--pid", type=int, required=True)
@@ -150,13 +229,34 @@ def main():
         return
 
     active = selected_index(tabs_node, tabs)
+    media_title, media_url = _media_info()
     result = []
     for i, tab in enumerate(tabs):
         try:
             name = tab.get_name()
         except Exception:
             name = ""
-        result.append({"index": i, "title": name, "active": i == active})
+        item = _pbi_match(name)
+        icon = ""
+        url = ""
+        if item is not None:
+            try:
+                props = item[5]
+                url = str(props.get("subtext", ""))
+                icon = _save_icon(props.get("icon-data"), name)
+            except Exception:
+                pass
+        playing = bool(
+            (media_url and url and media_url == url) or
+            (media_title and media_title == name)
+        )
+        result.append({
+            "index": i,
+            "title": name,
+            "active": i == active,
+            "icon": icon,
+            "media": playing,
+        })
     print(json.dumps(result, ensure_ascii=False))
 
 

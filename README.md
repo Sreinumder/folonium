@@ -75,9 +75,10 @@ Uninstalling:
     current-desktop windows. The activity grid is pulled further away than the
     desktop grid, and level 3 is skipped when no other activity has windows.
   - From state 1 or 2, pinch out over a window to see its tabs in a grid over
-    the live preview; moving steps through them quickly, switching each in the
-    background, and releasing keeps the selected one. AT-SPI has no favicon
-    data, so cards use the app icon. Apps with no exposed tab list do nothing. Tabs are provided through AT-SPI; Helium needs
+    the live preview. The virtual pointer selects spatially, tabs switch in the
+    background, and releasing keeps the selected one. Plasma Browser Integration
+    supplies favicons, URLs and the playing-media tab when connected; otherwise
+    cards fall back to the app icon. Apps with no exposed tab list do nothing. Tabs are provided through AT-SPI; Helium needs
     `--force-renderer-accessibility`, LibreWolf and Dolphin expose tabs once
     accessibility is enabled.
   - While pinched, an accelerated virtual focus pointer follows the raw gesture

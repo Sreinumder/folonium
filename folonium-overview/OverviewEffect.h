@@ -129,7 +129,7 @@ private:
     void requestTabs(EffectWindow *window);
     void requestActivateTab(int index);
     void layoutTabs();
-    void stepTab(int delta);
+    void selectTabAtPointer();
     void toggleMonocleUnderCursor();
     void warpToWindow(EffectWindow *window);
     bool eligible(EffectWindow *window, bool anyActivity = false) const;
@@ -142,6 +142,7 @@ private:
     bool m_monocleGesture = false;
     bool m_gestureBlocked = false;
     bool m_progressSettled = false;
+    bool m_selectionMoved = false;
     bool m_commitOnClose = false;
     bool m_showDesktopNumbers = true;
     bool m_showWindowTitles = true;
@@ -163,8 +164,8 @@ private:
     bool m_tabMode = false;
     QVariantList m_tabs;
     QHash<QString, QVariantList> m_tabCache;
+    QVector<QRectF> m_tabRects;
     int m_selectedTab = 0;
-    qreal m_tabStep = 0.0;
     QString m_tabWindowId;
     QString m_tabAppIcon;
     QProcess *m_tabProcess = nullptr;
