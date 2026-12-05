@@ -85,8 +85,8 @@ Uninstalling:
     configurable, including `0`.
     Use `folonium-overview-settings` (`numbers`, `titles`, `padding`, `gap`,
     `show`).
-  - The whole scene fades with the gesture, and desktop rims stay above the
-    windows so cells remain visually separate.
+  - The real windows shrink into the overview without a black fade frame, and
+    kitty's quick-access panel is hidden while the overview is open.
   - Outside the overview, pinch out to toggle monocle for the window under the
     cursor.
   - The gesture reads raw touchpad movement directly in the compiled effect, with

@@ -15,10 +15,6 @@ import org.kde.kwin as KWinComponents
 Item {
     id: root
 
-    // The whole overview fades with the gesture progress, so entering and
-    // leaving the state is always visible instead of snapping on/off.
-    opacity: root.p
-
     readonly property QtObject targetScreen: KWinComponents.SceneView.screen
     readonly property QtObject effect: KWinComponents.SceneView.effect
     readonly property QtObject currentDesktop: KWinComponents.SceneView.currentDesktop
@@ -53,11 +49,7 @@ Item {
     // view each desktop cell draws its own wallpaper instead.
     Item {
         anchors.fill: parent
-        opacity: root.level >= 2 ? 0 : 1
-
-        Behavior on opacity {
-            NumberAnimation { duration: 180; easing.type: Easing.InOutCubic }
-        }
+        opacity: root.level >= 2 ? (1 - root.p) : 1
 
         KWinComponents.DesktopBackground {
             anchors.fill: parent
@@ -85,16 +77,12 @@ Item {
             readonly property var cell: effect.desktopCells[desktopId]
 
             visible: cell !== undefined
-            opacity: (root.level >= 2 && cell !== undefined) ? 1 : 0
+            opacity: (root.level >= 2 && cell !== undefined) ? root.p : 0
             x: cell !== undefined ? cell[0] : 0
             y: cell !== undefined ? cell[1] : 0
             width: cell !== undefined ? cell[2] : 0
             height: cell !== undefined ? cell[3] : 0
             clip: true
-
-            Behavior on opacity {
-                NumberAnimation { duration: 180; easing.type: Easing.InOutCubic }
-            }
 
             KWinComponents.DesktopBackground {
                 anchors.fill: parent
@@ -167,7 +155,8 @@ Item {
             y: root.cy + (tile.ly - root.screenY - root.cy) * root.zoom
             width: tile.lw * root.zoom
             height: tile.lh * root.zoom
-            opacity: present ? (selected ? 1 : (1 - 0.32 * root.p)) : 0
+            opacity: present ? (selected ? 1 : (1 - 0.32 * root.p)) *
+                              (startLr !== undefined ? 1 : root.p) : 0
             scale: selected ? (1 + 0.03 * root.p) : 1
             transformOrigin: Item.Center
             z: selected ? 2 : 1
@@ -218,7 +207,7 @@ Item {
                 color: "transparent"
                 border.width: Math.max(1.5, Math.min(3, Math.min(tile.width, tile.height) * 0.02))
                 border.color: root.accent
-                opacity: tile.selected ? 1 : 0
+                opacity: tile.selected ? root.p : 0
             }
 
             Rectangle {
@@ -228,6 +217,7 @@ Item {
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
                 height: bandHeight
+                opacity: root.p
                 color: Qt.rgba(0, 0, 0, 0.72)
 
                 Row {
@@ -268,7 +258,7 @@ Item {
 
             visible: root.showNumbers && cell !== undefined &&
                      cell[2] >= 44 && cell[3] >= 34
-            opacity: root.level >= 2 ? 1 : 0
+            opacity: root.level >= 2 ? root.p : 0
             x: cell !== undefined ? cell[0] + 10 : 0
             y: cell !== undefined ? cell[1] + 8 : 0
             z: 4
@@ -278,10 +268,6 @@ Item {
             font.weight: Font.DemiBold
             style: Text.Outline
             styleColor: Qt.rgba(0, 0, 0, 0.6)
-
-            Behavior on opacity {
-                NumberAnimation { duration: 180; easing.type: Easing.InOutCubic }
-            }
         }
     }
 

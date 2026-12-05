@@ -164,8 +164,8 @@ One pinch gesture does everything:
 2. **Keep pinching in** — level 2: the existing desktops that have windows are
    packed into close cells with their own wallpaper and number. Empty desktops
    are left out, except the current one when it is empty, which stays for
-   orientation. The whole scene fades with the gesture, so entering and leaving
-   are visible transitions rather than snaps.
+   orientation. The real windows themselves shrink into the overview; there is
+   no black fade frame in either direction.
 3. **Move while pinched** — an accelerated virtual focus pointer follows the
    raw gesture delta. Selection is the window nearest the pointer, so
    horizontal, vertical and diagonal movement all work.
@@ -179,9 +179,9 @@ the gesture is over when the fingers are lifted. Only the current gesture
 matters. If there is only one window in total, the gesture does nothing,
 because there is nothing to choose.
 
-If kitty's quick-access panel is running, the overview temporarily lowers it to
-the bottom layer while open and restores its overlay layer on exit, so it does
-not sit on top of the overview.
+If kitty's quick-access panel is running, the overview hides it when the
+overview opens, so it does not sit on top of the overview. It stays hidden
+afterwards; use the panel's toggle key to bring it back.
 
 Outside the overview, a **three-finger pinch out** toggles monocle for the
 window under the cursor.

@@ -62,9 +62,8 @@ bool nearlySameRect(const QRectF &a, const QRectF &b)
 
 
 // kitty's quick-access terminal is a wlr-layer-shell overlay, so KWin renders
-// it above the overview. Lower it to the bottom layer while the overview is
-// open and put it back afterwards; this does not change whether it is shown or
-// hidden, only which layer it is on.
+// it above the overview. Hide it when the overview opens; it is not part of
+// the window overview and must not sit on top of it.
 QString kittyPanelSocket()
 {
     const QDir dir(QStringLiteral("/tmp"));
@@ -79,7 +78,7 @@ QString kittyPanelSocket()
     return QString();
 }
 
-void setKittyPanelLayer(const QString &layer)
+void hideKittyPanel()
 {
     const QString socket = kittyPanelSocket();
     if (socket.isEmpty()) {
@@ -90,9 +89,7 @@ void setKittyPanelLayer(const QString &layer)
         QStringLiteral("--to"),
         QStringLiteral("unix:") + socket,
         QStringLiteral("resize-os-window"),
-        QStringLiteral("--action=os-panel"),
-        QStringLiteral("--incremental"),
-        QStringLiteral("layer=") + layer,
+        QStringLiteral("--action=hide"),
     });
 }
 
@@ -179,14 +176,12 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
             Q_EMIT progressChanged();
             Q_EMIT zoomChanged();
             setRunning(false);
-            setKittyPanelLayer(QStringLiteral("overlay"));
         }
     });
 }
 
 FoloniumOverviewEffect::~FoloniumOverviewEffect()
 {
-    setKittyPanelLayer(QStringLiteral("overlay"));
     input()->uninstallInputEventSpy(this);
 }
 
@@ -346,16 +341,20 @@ void FoloniumOverviewEffect::startOverview()
     chooseInitialSelection();
     anchorPointer();
 
-    // Remember where every eligible window really is. The QML scene
+    // Remember where the current desktop's windows really are. The QML scene
     // interpolates from these rects into the overview layout, so both the
     // single-desktop and direct all-desktop entries zoom out of the real
-    // windows instead of just fading in.
+    // windows instead of fading in from a black frame. Windows on other
+    // desktops have no real on-screen position in this state, so they fade in
+    // with their desktop cells instead.
     m_fromLayout.clear();
+    const QList<VirtualDesktop *> desktops = effects->desktops();
+    VirtualDesktop *current = effects->currentDesktop();
     for (EffectWindow *window : effects->stackingOrder()) {
-        if (!eligible(window)) {
+        if (!eligible(window) || desktopFor(window, desktops) != current) {
             continue;
         }
-        const QRectF rect = rectFor(window);
+        const QRectF rect = window->frameGeometry();
         m_fromLayout.insert(window->internalId().toString(),
                             QVariantList{rect.x(), rect.y(), rect.width(), rect.height()});
     }
@@ -364,7 +363,7 @@ void FoloniumOverviewEffect::startOverview()
     if (effects->activeFullScreenEffect() && effects->activeFullScreenEffect() != this) {
         effects->setActiveFullScreenEffect(nullptr);
     }
-    setKittyPanelLayer(QStringLiteral("bottom"));
+    hideKittyPanel();
     m_open = true;
     setState(State::Overview);
     setRunning(true);
@@ -373,7 +372,6 @@ void FoloniumOverviewEffect::startOverview()
         setState(State::Normal);
         m_level = 0;
         Q_EMIT levelChanged();
-        setKittyPanelLayer(QStringLiteral("overlay"));
         return;
     }
     startProgress(1.0);
@@ -502,7 +500,6 @@ void FoloniumOverviewEffect::animationFinished()
         m_commitOnClose = false;
         setState(State::Normal);
         setRunning(false);
-        setKittyPanelLayer(QStringLiteral("overlay"));
         m_level = 0;
         Q_EMIT levelChanged();
         m_layout.clear();
