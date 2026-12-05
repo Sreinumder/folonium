@@ -301,6 +301,7 @@ void FoloniumOverviewEffect::pinchGestureBegin(PointerPinchGestureBeginEvent *ev
     m_gestureBlocked = false;
     m_progressSettled = false;
     m_selectionMoved = false;
+    m_levelFloor = 0;
     m_minScale = 1.0;
     m_velocity = QPointF();
 }
@@ -346,12 +347,14 @@ void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *
     if (!m_tabMode) {
         if (event->scale < kActivitiesScale) {
             setLevel(3);
-        } else if (m_level >= 3 && event->scale > kBackToDesktopsScale) {
+        } else if (m_level >= 3 && event->scale > kBackToDesktopsScale &&
+                   (m_level > m_levelFloor || m_minScale < kActivitiesScale)) {
             setLevel(2);
         } else if (event->scale < (m_selectionMoved ? 0.76 : kAllDesktopsScale)) {
             setLevel(2);
         } else if (m_level == 2 && event->scale > kBackToDesktopScale &&
-                   event->scale > m_minScale + kZoomInDelta) {
+                   event->scale > m_minScale + kZoomInDelta &&
+                   (m_level > m_levelFloor || m_minScale < kAllDesktopsScale)) {
             // Relaxing the pinch zooms back into the desktop the focus pointer
             // is on, keeping the selected window.
             setLevel(1);
@@ -426,28 +429,69 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
     }
 
     m_animation->stop();
-    m_level = 1;
-    Q_EMIT levelChanged();
-    rebuildLayout();
 
-    // A desktop with one window has no useful single-desktop view: go straight
-    // to the all-desktop state. This also covers an empty current desktop when
-    // other existing desktops have windows.
-    if (m_rects.size() <= 1) {
-        m_level = 2;
-        Q_EMIT levelChanged();
-        rebuildLayout();
+    // Choose the opening level from what actually exists:
+    //   windows in another activity          -> level 3
+    //   windows on another desktop           -> level 2
+    //   one window on this desktop           -> level 2
+    //   otherwise                            -> level 1
+    // The gesture is blocked only when there is no eligible window anywhere.
+    const QList<VirtualDesktop *> desktops = effects->desktops();
+    VirtualDesktop *current = effects->currentDesktop();
+    int totalWindows = 0;
+    int currentActivityWindows = 0;
+    bool otherActivity = false;
+    bool otherDesktop = false;
+    for (EffectWindow *window : effects->stackingOrder()) {
+        if (!eligible(window, true)) {
+            continue;
+        }
+        ++totalWindows;
+        if (!window->isOnCurrentActivity()) {
+            otherActivity = true;
+            continue;
+        }
+        ++currentActivityWindows;
+        VirtualDesktop *desktop = desktopFor(window, desktops);
+        if (!desktop || desktop == current) {
+            continue;
+        }
+        otherDesktop = true;
     }
 
-    // One window in total is not worth an overview. A desktop with one window
-    // only jumps to level 2 when there is at least one other window elsewhere.
-    if (m_rects.size() <= 1) {
+    if (totalWindows == 0) {
         m_gestureBlocked = true;
         m_level = 0;
         Q_EMIT levelChanged();
         m_layout.clear();
         m_fromLayout.clear();
         m_desktopCells.clear();
+        m_rects.clear();
+        Q_EMIT layoutChanged();
+        return;
+    }
+
+    int targetLevel = 1;
+    if (otherActivity) {
+        targetLevel = 3;
+    } else if (otherDesktop || currentActivityWindows <= 1) {
+        targetLevel = 2;
+    }
+
+    m_level = targetLevel;
+    m_levelFloor = targetLevel;
+    Q_EMIT levelChanged();
+    rebuildLayout();
+    if (m_rects.isEmpty()) {
+        m_gestureBlocked = true;
+        m_level = 0;
+        Q_EMIT levelChanged();
+        m_layout.clear();
+        m_fromLayout.clear();
+        m_desktopCells.clear();
+        m_activityCells.clear();
+        m_activityList.clear();
+        m_activityDesktopList.clear();
         m_rects.clear();
         Q_EMIT layoutChanged();
         return;
@@ -607,13 +651,9 @@ int FoloniumOverviewEffect::desktopWindowCount(VirtualDesktop *desktop) const
 
 int FoloniumOverviewEffect::populatedActivityCount() const
 {
-    const QList<VirtualDesktop *> desktops = effects->desktops();
     QSet<QString> activities;
     for (EffectWindow *window : effects->stackingOrder()) {
         if (!eligible(window, true)) {
-            continue;
-        }
-        if (!window->isOnCurrentDesktop() && !window->isOnAllDesktops()) {
             continue;
         }
         const QString activity = window->activities().isEmpty()
@@ -895,19 +935,20 @@ void FoloniumOverviewEffect::rebuildLayout()
 
     const bool allActivities = m_level >= 3;
     QHash<VirtualDesktop *, QList<EffectWindow *>> grouped;
-    QHash<QString, QList<EffectWindow *>> activityGrouped;
+    QHash<QString, QHash<VirtualDesktop *, QList<EffectWindow *>>> activityGrouped;
     for (EffectWindow *window : effects->stackingOrder()) {
         if (!eligible(window, allActivities)) {
             continue;
         }
         if (allActivities) {
-            if (!window->isOnCurrentDesktop() && !window->isOnAllDesktops()) {
+            VirtualDesktop *desktop = desktopFor(window, desktops);
+            if (!desktop) {
                 continue;
             }
             const QString activity = window->activities().isEmpty()
                 ? effects->currentActivity()
                 : window->activities().first();
-            activityGrouped[activity].append(window);
+            activityGrouped[activity][desktop].append(window);
             continue;
         }
         VirtualDesktop *desktop = desktopFor(window, desktops);
@@ -924,6 +965,7 @@ void FoloniumOverviewEffect::rebuildLayout()
     QVariantMap cells;
     QVariantMap activityCells;
     QVariantList activityList;
+    QVariantList activityDesktopList;
     QHash<QString, QRectF> rects;
 
     if (m_level >= 3) {
@@ -958,30 +1000,77 @@ void FoloniumOverviewEffect::rebuildLayout()
             item.insert(QStringLiteral("current"), activity == currentActivity);
             activityList.append(item);
 
-            const QList<EffectWindow *> windows = activityGrouped.value(activity);
-            if (windows.isEmpty()) {
+            const auto perDesktop = activityGrouped.value(activity);
+            QList<VirtualDesktop *> activityDesktops;
+            for (VirtualDesktop *desktop : desktops) {
+                if (!perDesktop.value(desktop).isEmpty() ||
+                        (activity == currentActivity && desktop == current)) {
+                    activityDesktops.append(desktop);
+                }
+            }
+            if (activityDesktops.isEmpty()) {
                 continue;
             }
-            const auto source = sourceRectsFor(windows, screen, screen);
-            const qreal scale = cell.width() / screen.width();
-            for (EffectWindow *window : windows) {
-                const QRectF r = source.value(window);
-                QRectF mapped(cell.x() + (r.x() - screen.x()) * scale,
-                              cell.y() + (r.y() - screen.y()) * scale,
-                              r.width() * scale, r.height() * scale);
-                mapped = mapped.intersected(cell);
-                if (mapped.width() <= 0 || mapped.height() <= 0) {
+
+            // Several desktops can belong to one activity. Lay them out as a
+            // compact nested grid inside the activity cell so state 3 really
+            // shows every desktop instead of only the current one.
+            const qreal topInset = std::min(cell.height() * 0.12, 32.0);
+            const QRectF inner(cell.x() + 4, cell.y() + topInset,
+                               std::max(1.0, cell.width() - 8),
+                               std::max(1.0, cell.height() - topInset - 4));
+            const int desktopCount = activityDesktops.size();
+            const int columns = desktopCount <= 2 ? std::max(1, desktopCount) : (desktopCount <= 4 ? 2 : 3);
+            const int rows = (desktopCount + columns - 1) / columns;
+            const qreal gap = 4.0;
+            const qreal subW = std::max(1.0, (inner.width() - (columns - 1) * gap) / columns);
+            const qreal subH = std::max(1.0, (inner.height() - (rows - 1) * gap) / rows);
+
+            for (int d = 0; d < activityDesktops.size(); ++d) {
+                VirtualDesktop *desktop = activityDesktops[d];
+                const int column = d % columns;
+                const int row = d / columns;
+                const QRectF subCell(inner.x() + column * (subW + gap),
+                                     inner.y() + row * (subH + gap),
+                                     subW, subH);
+
+                QVariantMap desktopItem;
+                desktopItem.insert(QStringLiteral("activity"), activity);
+                desktopItem.insert(QStringLiteral("desktop"), desktop->id());
+                desktopItem.insert(QStringLiteral("number"), desktop->x11DesktopNumber());
+                desktopItem.insert(QStringLiteral("currentActivity"), activity == currentActivity);
+                desktopItem.insert(QStringLiteral("currentDesktop"), desktop == current);
+                desktopItem.insert(QStringLiteral("x"), subCell.x());
+                desktopItem.insert(QStringLiteral("y"), subCell.y());
+                desktopItem.insert(QStringLiteral("w"), subCell.width());
+                desktopItem.insert(QStringLiteral("h"), subCell.height());
+                activityDesktopList.append(desktopItem);
+
+                const QList<EffectWindow *> windows = perDesktop.value(desktop);
+                if (windows.isEmpty()) {
                     continue;
                 }
-                const qreal insetX = std::max(qreal(m_windowGap), mapped.width() * 0.02);
-                const qreal insetY = std::max(qreal(m_windowGap), mapped.height() * 0.02);
-                mapped.adjust(insetX, insetY, -insetX, -insetY);
-                if (mapped.width() <= 0 || mapped.height() <= 0) {
-                    continue;
+                const auto source = sourceRectsFor(windows, screen, screen);
+                const qreal scale = subCell.width() / screen.width();
+                for (EffectWindow *window : windows) {
+                    const QRectF r = source.value(window);
+                    QRectF mapped(subCell.x() + (r.x() - screen.x()) * scale,
+                                  subCell.y() + (r.y() - screen.y()) * scale,
+                                  r.width() * scale, r.height() * scale);
+                    mapped = mapped.intersected(subCell);
+                    if (mapped.width() <= 0 || mapped.height() <= 0) {
+                        continue;
+                    }
+                    const qreal insetX = std::max(qreal(m_windowGap), mapped.width() * 0.02);
+                    const qreal insetY = std::max(qreal(m_windowGap), mapped.height() * 0.02);
+                    mapped.adjust(insetX, insetY, -insetX, -insetY);
+                    if (mapped.width() <= 0 || mapped.height() <= 0) {
+                        continue;
+                    }
+                    const QString id = window->internalId().toString();
+                    layout.insert(id, QVariantList{mapped.x(), mapped.y(), mapped.width(), mapped.height()});
+                    rects.insert(id, mapped);
                 }
-                const QString id = window->internalId().toString();
-                layout.insert(id, QVariantList{mapped.x(), mapped.y(), mapped.width(), mapped.height()});
-                rects.insert(id, mapped);
             }
         }
     } else if (m_level >= 2) {
@@ -1071,6 +1160,7 @@ void FoloniumOverviewEffect::rebuildLayout()
     m_desktopCells = cells;
     m_activityCells = activityCells;
     m_activityList = activityList;
+    m_activityDesktopList = activityDesktopList;
     m_rects = rects;
     Q_EMIT layoutChanged();
 }

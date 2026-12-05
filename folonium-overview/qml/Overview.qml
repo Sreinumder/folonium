@@ -203,6 +203,46 @@ Item {
         }
     }
 
+    // Nested desktop sub-cells inside each activity cell at level 3.
+    Repeater {
+        model: effect.activityDesktopList
+
+        delegate: Item {
+            id: desktopItem
+            required property var modelData
+
+            readonly property bool current: modelData.currentActivity && modelData.currentDesktop
+
+            visible: root.level >= 3 && !root.tabMode
+            opacity: root.level >= 3 ? 1 : 0
+            x: root.cx + (modelData.x - root.screenX - root.cx) * root.cellScale
+            y: root.cy + (modelData.y - root.screenY - root.cy) * root.cellScale
+            width: modelData.w * root.cellScale
+            height: modelData.h * root.cellScale
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                color: Qt.rgba(0, 0, 0, 0.30)
+                radius: Math.min(6, root.pad)
+            }
+            Rectangle {
+                anchors.fill: parent
+                color: "transparent"
+                radius: Math.min(6, root.pad)
+                border.width: desktopItem.current ? 2 : 1
+                border.color: desktopItem.current ? root.accent : Qt.rgba(1, 1, 1, 0.16)
+            }
+        }
+    }
+
     // Windows. At level 1 only the current desktop is in the model; at level 2
     // every desktop is, and the C++ layout maps each window into its cell.
     Repeater {
@@ -595,6 +635,35 @@ Item {
                 anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter
                 color: root.accent
+            }
+        }
+    }
+
+    // Desktop numbers inside activity cells, above the windows.
+    Repeater {
+        model: effect.activityDesktopList
+
+        delegate: Text {
+            required property var modelData
+
+            visible: root.level >= 3 && !root.tabMode
+            opacity: root.level >= 3 ? 1 : 0
+            x: root.cx + (modelData.x - root.screenX - root.cx) * root.cellScale + 6
+            y: root.cy + (modelData.y - root.screenY - root.cy) * root.cellScale + 4
+            z: 4
+            text: modelData.number
+            color: (modelData.currentActivity && modelData.currentDesktop) ? root.accent : "white"
+            font.pixelSize: 11
+            font.weight: Font.DemiBold
+            style: Text.Outline
+            styleColor: Qt.rgba(0, 0, 0, 0.6)
+
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
             }
         }
     }

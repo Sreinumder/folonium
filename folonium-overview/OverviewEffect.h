@@ -36,6 +36,7 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(QVariantMap desktopCells READ desktopCells NOTIFY layoutChanged)
     Q_PROPERTY(QVariantMap activityCells READ activityCells NOTIFY layoutChanged)
     Q_PROPERTY(QVariantList activityList READ activityList NOTIFY layoutChanged)
+    Q_PROPERTY(QVariantList activityDesktopList READ activityDesktopList NOTIFY layoutChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
     Q_PROPERTY(bool tabMode READ tabMode NOTIFY tabsChanged)
     Q_PROPERTY(QVariantList tabs READ tabs NOTIFY tabsChanged)
@@ -73,6 +74,7 @@ public:
     QVariantMap desktopCells() const { return m_desktopCells; }
     QVariantMap activityCells() const { return m_activityCells; }
     QVariantList activityList() const { return m_activityList; }
+    QVariantList activityDesktopList() const { return m_activityDesktopList; }
     QString selectedId() const { return m_selectedId; }
     bool tabMode() const { return m_tabMode; }
     QVariantList tabs() const { return m_tabs; }
@@ -145,6 +147,7 @@ private:
     bool m_progressSettled = false;
     bool m_selectionMoved = false;
     bool m_commitOnClose = false;
+    int m_levelFloor = 0;
     bool m_showDesktopNumbers = true;
     bool m_showWindowTitles = true;
     int m_padding = 0;
@@ -160,6 +163,7 @@ private:
     QVariantMap m_desktopCells;
     QVariantMap m_activityCells;
     QVariantList m_activityList;
+    QVariantList m_activityDesktopList;
     KActivities::Consumer m_activityConsumer;
     QHash<QString, QRectF> m_rects;
     QString m_selectedId;
