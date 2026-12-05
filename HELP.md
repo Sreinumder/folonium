@@ -167,12 +167,13 @@ One pinch gesture does everything:
    are left out, except the current one when it is empty, which stays for
    orientation. The real windows themselves shrink into the overview; there is
    no black fade frame in either direction.
-3. **Pinch in further** — level 3: Plasma activities are packed into cells.
-   Each cell shows the current desktop's windows for that activity. The current
-   activity is highlighted by its name colour.
-4. **From level 1, pinch out over the selected window** — state 0: the
+3. **Pinch in further** — level 3: Plasma activities are packed into cells and
+   the whole activity grid is pulled further away. Each cell shows the current
+   desktop's windows for that activity. The current activity is highlighted by
+   its name colour. If no other activity has windows, level 3 is skipped.
+4. **Pinch out over the selected window (from level 1 or 2)** — state 0: the
    window's tabs are shown as cards. Move the pointer to choose a tab and
-   release to activate it. Pinching back in returns to level 1.
+   release to activate it. Pinching back in returns to the previous level.
 5. **Move while pinched** — an accelerated virtual focus pointer follows the
    raw gesture delta. Selection is the window nearest the pointer, so
    horizontal, vertical and diagonal movement all work.
@@ -199,7 +200,8 @@ their tab bars:
 - **Dolphin** works once the AT-SPI bus is enabled; restart it if necessary.
 
 Tab extraction is app-side state, so a window with no exposed AT-SPI tab list
-simply stays in level 1.
+simply stays in the current level. AT-SPI exposes tab titles, not live tab
+thumbnails; live previews would need a separate per-browser screenshot provider.
 
 There is no quick-switch mode, no arrow chips and no persistent overview state:
 the gesture is over when the fingers are lifted. Only the current gesture

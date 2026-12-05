@@ -29,6 +29,7 @@ Item {
 
     readonly property real p: effect.progress
     readonly property real zoom: effect.zoom
+    readonly property real cellScale: root.level >= 3 ? root.zoom : 1.0
     readonly property int level: effect.level
     readonly property bool tabMode: effect.tabMode
     readonly property int selectedTab: effect.selectedTab
@@ -130,13 +131,41 @@ Item {
 
             visible: cell !== undefined
             opacity: (root.level >= 3 && cell !== undefined) ? 1 : 0
-            x: cell !== undefined ? cell[0] : 0
-            y: cell !== undefined ? cell[1] : 0
-            width: cell !== undefined ? cell[2] : 0
-            height: cell !== undefined ? cell[3] : 0
+            x: cell !== undefined ? root.cx + (cell[0] - root.screenX - root.cx) * root.cellScale : 0
+            y: cell !== undefined ? root.cy + (cell[1] - root.screenY - root.cy) * root.cellScale : 0
+            width: cell !== undefined ? cell[2] * root.cellScale : 0
+            height: cell !== undefined ? cell[3] * root.cellScale : 0
             clip: true
 
             Behavior on opacity {
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
+            }
+            Behavior on x {
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
+            }
+            Behavior on y {
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
+            }
+            Behavior on width {
+                NumberAnimation {
+                    duration: 240
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.layoutCurve
+                }
+            }
+            Behavior on height {
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -358,8 +387,8 @@ Item {
 
             visible: cell !== undefined && cell[2] >= 80 && cell[3] >= 34
             opacity: root.level >= 3 ? 1 : 0
-            x: cell !== undefined ? cell[0] + 12 : 0
-            y: cell !== undefined ? cell[1] + 9 : 0
+            x: cell !== undefined ? root.cx + (cell[0] - root.screenX - root.cx) * root.cellScale + 12 : 0
+            y: cell !== undefined ? root.cy + (cell[1] - root.screenY - root.cy) * root.cellScale + 9 : 0
             z: 4
             text: modelData.name
             color: modelData.current ? root.accent : "white"

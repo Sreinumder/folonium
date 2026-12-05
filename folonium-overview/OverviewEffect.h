@@ -107,6 +107,7 @@ private:
     void setLevel(int level);
     void switchToSelectedDesktop();
     int desktopWindowCount(VirtualDesktop *desktop) const;
+    int populatedActivityCount() const;
     void rebuildLayout();
     void chooseInitialSelection();
     void moveFocusBy(const QPointF &delta);

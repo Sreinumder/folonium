@@ -20,6 +20,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUuid>
@@ -261,9 +262,9 @@ void FoloniumOverviewEffect::setState(State state)
 
 qreal FoloniumOverviewEffect::zoom() const
 {
-    // Level 1 is only slightly zoomed out; level 2 is already laid out into
-    // desktop cells.
-    const qreal target = m_level >= 2 ? 1.0 : 0.85;
+    // Level 1 is only slightly zoomed out; level 2 fills its cells; level 3
+    // pulls the activity grid further away from the viewer.
+    const qreal target = m_level >= 3 ? 0.86 : (m_level >= 2 ? 1.0 : 0.85);
     return 1.0 + (target - 1.0) * std::clamp(m_progress, 0.0, 1.0);
 }
 
@@ -309,27 +310,31 @@ void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *
 
     m_minScale = std::min(m_minScale, event->scale);
 
-    if (event->scale < kActivitiesScale) {
-        setLevel(3);
-    } else if (m_level >= 3 && event->scale > kBackToDesktopsScale) {
-        setLevel(2);
-    } else if (event->scale < kAllDesktopsScale) {
-        setLevel(2);
-    } else if (m_level == 2 && event->scale > kBackToDesktopScale &&
-               event->scale > m_minScale + kZoomInDelta) {
-        // Relaxing the pinch zooms back into the desktop the focus pointer is
-        // on, keeping the selected window.
-        setLevel(1);
-        if (!m_progressSettled || m_progress < 0.999) {
-            m_progressSettled = true;
-            startProgress(1.0);
-        }
-    }
-
-    if (m_level == 1 && !m_tabMode && event->scale > kTabsScale) {
+    // Tab view works from either the single-desktop or all-desktop level, so a
+    // single-window desktop can still jump from level 2 to its tabs.
+    if (!m_tabMode && m_level <= 2 && event->scale > kTabsScale) {
         enterTabMode();
     } else if (m_tabMode && event->scale < kTabsExitScale) {
         exitTabMode();
+    }
+
+    if (!m_tabMode) {
+        if (event->scale < kActivitiesScale) {
+            setLevel(3);
+        } else if (m_level >= 3 && event->scale > kBackToDesktopsScale) {
+            setLevel(2);
+        } else if (event->scale < kAllDesktopsScale) {
+            setLevel(2);
+        } else if (m_level == 2 && event->scale > kBackToDesktopScale &&
+                   event->scale > m_minScale + kZoomInDelta) {
+            // Relaxing the pinch zooms back into the desktop the focus pointer
+            // is on, keeping the selected window.
+            setLevel(1);
+            if (!m_progressSettled || m_progress < 0.999) {
+                m_progressSettled = true;
+                startProgress(1.0);
+            }
+        }
     }
 
     if (!m_progressSettled) {
@@ -572,6 +577,28 @@ int FoloniumOverviewEffect::desktopWindowCount(VirtualDesktop *desktop) const
     return count;
 }
 
+int FoloniumOverviewEffect::populatedActivityCount() const
+{
+    const QList<VirtualDesktop *> desktops = effects->desktops();
+    QSet<QString> activities;
+    for (EffectWindow *window : effects->stackingOrder()) {
+        if (!eligible(window, true)) {
+            continue;
+        }
+        if (!window->isOnCurrentDesktop() && !window->isOnAllDesktops()) {
+            continue;
+        }
+        const QString activity = window->activities().isEmpty()
+            ? effects->currentActivity()
+            : window->activities().first();
+        activities.insert(activity);
+    }
+    if (activities.isEmpty() && !effects->currentActivity().isEmpty()) {
+        activities.insert(effects->currentActivity());
+    }
+    return activities.size();
+}
+
 void FoloniumOverviewEffect::setLevel(int level)
 {
     if (m_level == level) {
@@ -579,6 +606,9 @@ void FoloniumOverviewEffect::setLevel(int level)
     }
     if (level >= 2 && m_tabMode) {
         exitTabMode();
+    }
+    if (level == 3 && m_level < 3 && populatedActivityCount() <= 1) {
+        return;
     }
     if (level == 1 && m_level >= 2) {
         // A desktop with one window has no useful level-1 overview. Stay in
