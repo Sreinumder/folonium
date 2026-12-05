@@ -422,85 +422,7 @@ void FoloniumOverviewEffect::pinchGestureCancelled(PointerPinchGestureCancelEven
     }
 }
 
-void FoloniumOverviewEffect::holdGestureBegin(PointerHoldGestureBeginEvent *event)
-{
-    if (event->fingerCount != kFingers || effects->isScreenLocked()) {
-        return;
-    }
-    if (m_state != State::Normal || m_open) {
-        return;
-    }
-    // A three-finger hold opens the all-desktop state directly. Swiping while
-    // the hold continues turns the same gesture into tab switching.
-    startOverview(1.0, 2);
-    m_holdOpened = m_open;
-}
-
-void FoloniumOverviewEffect::holdGestureEnd(PointerHoldGestureEndEvent *)
-{
-    if (!m_holdOpened) {
-        return;
-    }
-    m_holdOpened = false;
-    if (m_open) {
-        closeOverview(true);
-    }
-}
-
-void FoloniumOverviewEffect::holdGestureCancelled(PointerHoldGestureCancelEvent *)
-{
-    if (!m_holdOpened) {
-        return;
-    }
-    m_holdOpened = false;
-    if (m_open) {
-        closeOverview(false);
-    }
-}
-
-void FoloniumOverviewEffect::swipeGestureBegin(PointerSwipeGestureBeginEvent *event)
-{
-    if (event->fingerCount != kFingers || !m_holdOpened || !m_open) {
-        return;
-    }
-    // The hold already showed the desktop level. Moving the same fingers now
-    // switches into the selected window's tabs, when it has any.
-    if (!m_tabMode) {
-        enterTabMode();
-    }
-}
-
-void FoloniumOverviewEffect::swipeGestureUpdate(PointerSwipeGestureUpdateEvent *event)
-{
-    if (!m_holdOpened || !m_open) {
-        return;
-    }
-    moveFocusBy(event->delta);
-}
-
-void FoloniumOverviewEffect::swipeGestureEnd(PointerSwipeGestureEndEvent *)
-{
-    if (!m_holdOpened) {
-        return;
-    }
-    m_holdOpened = false;
-    if (m_open) {
-        closeOverview(true);
-    }
-}
-
-void FoloniumOverviewEffect::swipeGestureCancelled(PointerSwipeGestureCancelEvent *)
-{
-    if (!m_holdOpened) {
-        return;
-    }
-    m_holdOpened = false;
-    if (m_open) {
-        closeOverview(false);
-    }
-}
-
-void FoloniumOverviewEffect::startOverview(qreal initialProgress, int forcedLevel)
+void FoloniumOverviewEffect::startOverview(qreal initialProgress)
 {
     if (m_open) {
         return;
@@ -550,9 +472,7 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress, int forcedLeve
     }
 
     int targetLevel = 1;
-    if (forcedLevel >= 1 && forcedLevel <= 3) {
-        targetLevel = forcedLevel;
-    } else if (otherActivity) {
+    if (otherActivity) {
         targetLevel = 3;
     } else if (otherDesktop || currentActivityWindows <= 1) {
         targetLevel = 2;
@@ -587,7 +507,6 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress, int forcedLeve
     }
     hideKittyPanel();
     m_progress = std::clamp(initialProgress, 0.0, 1.0);
-    m_progressSettled = initialProgress >= 0.999;
     Q_EMIT progressChanged();
     Q_EMIT zoomChanged();
     m_open = true;
@@ -804,7 +723,6 @@ void FoloniumOverviewEffect::animationFinished()
         }
         m_commitOnClose = false;
         m_progressSettled = false;
-        m_holdOpened = false;
         m_tabMode = false;
         m_tabs.clear();
         m_tabRects.clear();

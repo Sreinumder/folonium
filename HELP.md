@@ -157,12 +157,9 @@ window under the cursor.
 
 ## Touchpad gesture
 
-Two gesture families are available:
+One gesture does everything:
 
-- **Three-finger hold** opens the all-desktop state directly, without a pinch
-  in/out. Keep holding and swipe to turn the same gesture into tab switching for
-  the selected window. Release commits the selection.
-- **Pinch** remains the full zoomable overview:
+- **Pinch** is the full zoomable overview:
 
 1. **Pinch three fingers in** — level 1: a small pinch starts the windows
    shrinking, then the overview settles fully into level 1. A desktop with a
@@ -173,9 +170,9 @@ Two gesture families are available:
    orientation. The real windows themselves shrink into the overview; there is
    no black fade frame in either direction.
 3. **Pinch in further** — level 3: Plasma activities are packed into cells and
-   the whole activity grid is pulled further away. Each cell shows the current
-   desktop's windows for that activity. The current activity is highlighted by
-   its name colour. If no other activity has windows, level 3 is skipped.
+   the whole activity grid is pulled further away. Each activity cell shows all
+   of that activity's populated desktops as nested sub-cells, so level 3 really
+   shows every desktop instead of only one per activity.
 4. **Pinch out over the selected window (from level 1 or 2)** — state 0: the
    window's tabs are arranged in a grid over its live preview. The virtual
    pointer moves over the grid spatially, so diagonal and arbitrary movement
