@@ -148,11 +148,12 @@ together — see the next section.
 Monocle uses the main-branch behaviour: every window on the desktop is a
 full-screen window, stacked on top of the others. Focusing another window
 brings it forward. The overview cannot use those identical geometries for
-navigation, so for the gesture it lays the monocle stack out in its own slot
-grid. Those slots are assigned in a stable window-id order, so changing focus
-never reshuffles the overview. The real desktop stays a full-screen stack.
-Outside the overview, a three-finger pinch out toggles monocle for the window
-under the cursor.
+navigation, so only the full-screen monocle stack is expanded into synthetic
+slots. Floating windows on the same desktop keep their real geometry and stay
+visible above the stack according to the normal stacking order. Those slots are
+assigned in a stable window-id order, so changing focus never reshuffles the
+overview. Outside the overview, a three-finger pinch out toggles monocle for the
+window under the cursor.
 
 ## Touchpad gesture
 
@@ -171,9 +172,10 @@ One pinch gesture does everything:
    horizontal, vertical and diagonal movement all work.
 4. **Relax the pinch while pointing at another desktop** — the overview zooms
    back into that desktop at level 1 and keeps the selected window highlighted.
-   This zoom-in is one-way for the rest of the gesture: pinching in again does
-   not return to level 2. The exit animation plays on the selected window's
-   desktop, not the one the gesture started from.
+   A desktop with only one window stays in level 2 instead of opening a
+   pointless single-window level 1. Pinching in again can return to level 2.
+   The exit animation plays on the selected window's desktop, not the one the
+   gesture started from.
 5. **Lift the fingers** — the selected window is focused and the pointer moves
    onto it. Releasing before the gesture has meaningfully opened cancels it
    instead, so tiny accidental pinches do nothing.

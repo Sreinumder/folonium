@@ -82,6 +82,9 @@ private:
     void startOverview(qreal initialProgress);
     void setProgress(qreal progress);
     void captureRealLayout();
+    QHash<EffectWindow *, QRectF> sourceRectsFor(const QList<EffectWindow *> &windows,
+                                                 const QRectF &screen,
+                                                 const QRectF &monocleArea) const;
     void closeOverview(bool commit);
     void commitSelection();
     void startProgress(qreal target);
@@ -108,7 +111,6 @@ private:
     bool m_monocleGesture = false;
     bool m_gestureBlocked = false;
     bool m_progressSettled = false;
-    bool m_zoomInLatched = false;
     bool m_commitOnClose = false;
     bool m_showDesktopNumbers = true;
     bool m_showWindowTitles = true;

@@ -247,7 +247,6 @@ void FoloniumOverviewEffect::pinchGestureBegin(PointerPinchGestureBeginEvent *ev
     m_monocleGesture = false;
     m_gestureBlocked = false;
     m_progressSettled = false;
-    m_zoomInLatched = false;
     m_minScale = 1.0;
     m_velocity = QPointF();
 }
@@ -281,20 +280,16 @@ void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *
 
     m_minScale = std::min(m_minScale, event->scale);
 
-    if (!m_zoomInLatched) {
-        if (event->scale < kAllDesktopsScale) {
-            setLevel(2);
-        } else if (m_level >= 2 && event->scale > kBackToDesktopScale &&
-                   event->scale > m_minScale + kZoomInDelta) {
-            // Relaxing the pinch zooms back into the desktop the focus pointer
-            // is on, keeping the selected window. Latch it: zooming in is a
-            // one-way move for the rest of this gesture.
-            setLevel(1);
-            m_zoomInLatched = true;
-            if (!m_progressSettled || m_progress < 0.999) {
-                m_progressSettled = true;
-                startProgress(1.0);
-            }
+    if (event->scale < kAllDesktopsScale) {
+        setLevel(2);
+    } else if (m_level >= 2 && event->scale > kBackToDesktopScale &&
+               event->scale > m_minScale + kZoomInDelta) {
+        // Relaxing the pinch zooms back into the desktop the focus pointer is
+        // on, keeping the selected window.
+        setLevel(1);
+        if (!m_progressSettled || m_progress < 0.999) {
+            m_progressSettled = true;
+            startProgress(1.0);
         }
     }
 
@@ -336,7 +331,6 @@ void FoloniumOverviewEffect::pinchGestureEnd(PointerPinchGestureEndEvent *)
         toggleMonocleUnderCursor();
     }
     m_progressSettled = false;
-    m_zoomInLatched = false;
 }
 
 void FoloniumOverviewEffect::pinchGestureCancelled(PointerPinchGestureCancelEvent *)
@@ -347,7 +341,6 @@ void FoloniumOverviewEffect::pinchGestureCancelled(PointerPinchGestureCancelEven
     m_gesture = false;
     m_monocleGesture = false;
     m_progressSettled = false;
-    m_zoomInLatched = false;
     m_velocity = QPointF();
     if (m_open) {
         closeOverview(false);
@@ -572,7 +565,6 @@ void FoloniumOverviewEffect::animationFinished()
         }
         m_commitOnClose = false;
         m_progressSettled = false;
-        m_zoomInLatched = false;
         setState(State::Normal);
         setRunning(false);
         m_level = 0;
@@ -631,6 +623,54 @@ VirtualDesktop *FoloniumOverviewEffect::desktopFor(EffectWindow *window, const Q
     }
     VirtualDesktop *desktop = window->desktops().first();
     return desktops.contains(desktop) ? desktop : nullptr;
+}
+
+QHash<EffectWindow *, QRectF> FoloniumOverviewEffect::sourceRectsFor(const QList<EffectWindow *> &windows,
+                                                                     const QRectF &screen,
+                                                                     const QRectF &monocleArea) const
+{
+    QHash<EffectWindow *, QRectF> result;
+    if (windows.isEmpty()) {
+        return result;
+    }
+
+    // A monocle desktop is a stack of windows sharing one full-screen
+    // geometry. Floating windows can live on the same desktop without being
+    // part of that stack, so only the largest matching full-screen group is
+    // expanded into the synthetic slot grid; everything else keeps its real
+    // rectangle.
+    QList<EffectWindow *> monocleGroup;
+    for (EffectWindow *candidate : windows) {
+        const QRectF candidateRect = rectFor(candidate);
+        if (candidateRect.width() < screen.width() * 0.7 ||
+                candidateRect.height() < screen.height() * 0.7) {
+            continue;
+        }
+        QList<EffectWindow *> group;
+        for (EffectWindow *other : windows) {
+            if (nearlySameRect(candidateRect, rectFor(other))) {
+                group.append(other);
+            }
+        }
+        if (group.size() > monocleGroup.size()) {
+            monocleGroup = group;
+        }
+    }
+
+    if (monocleGroup.size() >= 2) {
+        stableWindowOrder(monocleGroup);
+        const QVector<QRectF> slotRects = monocleRects(monocleGroup.size(), monocleArea, 12.0);
+        for (int i = 0; i < monocleGroup.size() && i < slotRects.size(); ++i) {
+            result.insert(monocleGroup[i], slotRects[i]);
+        }
+    }
+
+    for (EffectWindow *window : windows) {
+        if (!result.contains(window)) {
+            result.insert(window, rectFor(window));
+        }
+    }
+    return result;
 }
 
 void FoloniumOverviewEffect::chooseInitialSelection()
@@ -709,32 +749,14 @@ void FoloniumOverviewEffect::rebuildLayout()
                               cellW, cellH);
             cells.insert(desktop->id(), QVariantList{cell.x(), cell.y(), cell.width(), cell.height()});
 
-            QList<EffectWindow *> windows = grouped.value(desktop);
+            const QList<EffectWindow *> windows = grouped.value(desktop);
             if (windows.isEmpty()) {
                 continue;
             }
-            QVector<QRectF> source;
-            bool monocle = windows.size() > 1;
-            const QRectF first = rectFor(windows.first());
-            for (EffectWindow *window : windows) {
-                const QRectF rect = rectFor(window);
-                if (!nearlySameRect(first, rect) || rect.width() < screen.width() * 0.7 ||
-                        rect.height() < screen.height() * 0.7) {
-                    monocle = false;
-                    break;
-                }
-            }
-            if (monocle) {
-                stableWindowOrder(windows);
-                source = monocleRects(windows.size(), screen, 12.0);
-            } else {
-                for (EffectWindow *window : windows) {
-                    source.append(rectFor(window));
-                }
-            }
+            const auto source = sourceRectsFor(windows, screen, screen);
             const qreal scale = cell.width() / screen.width();
-            for (int w = 0; w < windows.size() && w < source.size(); ++w) {
-                const QRectF r = source[w];
+            for (EffectWindow *window : windows) {
+                const QRectF r = source.value(window);
                 QRectF mapped(cell.x() + (r.x() - screen.x()) * scale,
                               cell.y() + (r.y() - screen.y()) * scale,
                               r.width() * scale, r.height() * scale);
@@ -748,46 +770,28 @@ void FoloniumOverviewEffect::rebuildLayout()
                 if (mapped.width() <= 0 || mapped.height() <= 0) {
                     continue;
                 }
-                const QString id = windows[w]->internalId().toString();
+                const QString id = window->internalId().toString();
                 layout.insert(id, QVariantList{mapped.x(), mapped.y(), mapped.width(), mapped.height()});
                 rects.insert(id, mapped);
             }
         }
     } else {
-        QList<EffectWindow *> windows = grouped.value(current);
+        const QList<EffectWindow *> windows = grouped.value(current);
         if (!windows.isEmpty()) {
-            bool monocle = windows.size() > 1;
-            const QRectF first = rectFor(windows.first());
+            const QRectF area(screen.x() + screen.width() * 0.05,
+                              screen.y() + screen.height() * 0.08,
+                              screen.width() * 0.90,
+                              screen.height() * 0.84);
+            const auto source = sourceRectsFor(windows, screen, area);
             for (EffectWindow *window : windows) {
-                const QRectF rect = rectFor(window);
-                if (!nearlySameRect(first, rect) || rect.width() < screen.width() * 0.7 ||
-                        rect.height() < screen.height() * 0.7) {
-                    monocle = false;
-                    break;
-                }
-            }
-            QVector<QRectF> source;
-            if (monocle) {
-                stableWindowOrder(windows);
-                const QRectF area(screen.x() + screen.width() * 0.05,
-                                  screen.y() + screen.height() * 0.08,
-                                  screen.width() * 0.90,
-                                  screen.height() * 0.84);
-                source = monocleRects(windows.size(), area, 12.0);
-            } else {
-                for (EffectWindow *window : windows) {
-                    source.append(rectFor(window));
-                }
-            }
-            for (int w = 0; w < windows.size() && w < source.size(); ++w) {
-                const QRectF r = source[w];
+                const QRectF r = source.value(window);
                 const qreal insetX = std::max(qreal(m_windowGap), r.width() * 0.02);
                 const qreal insetY = std::max(qreal(m_windowGap), r.height() * 0.02);
                 const QRectF inset = r.adjusted(insetX, insetY, -insetX, -insetY);
                 if (inset.width() <= 0 || inset.height() <= 0) {
                     continue;
                 }
-                const QString id = windows[w]->internalId().toString();
+                const QString id = window->internalId().toString();
                 layout.insert(id, QVariantList{inset.x(), inset.y(), inset.width(), inset.height()});
                 rects.insert(id, inset);
             }

@@ -162,7 +162,7 @@ Item {
                               (startLr !== undefined ? 1 : root.p) : 0
             scale: selected ? (1 + 0.03 * root.p) : 1
             transformOrigin: Item.Center
-            z: selected ? 2 : 1
+            z: selected ? 2 : 1 + Math.min(0.9, window.stackingOrder / 10000)
 
             Behavior on x {
                 enabled: root.animateLayout
