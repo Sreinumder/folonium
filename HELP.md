@@ -157,7 +157,12 @@ window under the cursor.
 
 ## Touchpad gesture
 
-One pinch gesture does everything:
+Two gesture families are available:
+
+- **Three-finger hold** opens the all-desktop state directly, without a pinch
+  in/out. Keep holding and swipe to turn the same gesture into tab switching for
+  the selected window. Release commits the selection.
+- **Pinch** remains the full zoomable overview:
 
 1. **Pinch three fingers in** — level 1: a small pinch starts the windows
    shrinking, then the overview settles fully into level 1. A desktop with a
@@ -207,8 +212,10 @@ their tab bars:
   not appear.
 - **Dolphin** works once the AT-SPI bus is enabled; restart it if necessary.
 
-Tab extraction is app-side state, so a window with no exposed AT-SPI tab list
-does nothing on the tab gesture and stays in the current level. Tab lists are
+The small clock-layout tab pills now use compact cards, so the tab title no
+longer fills the centre of the ring. Tab extraction is app-side state, so a
+window with no exposed AT-SPI tab list does nothing on the tab gesture and stays
+in the current level. Tab lists are
 cached in the background, so the grid and preview appear immediately.
 
 Tab titles come from AT-SPI. The provider matches the specific KWin window by

@@ -422,7 +422,85 @@ void FoloniumOverviewEffect::pinchGestureCancelled(PointerPinchGestureCancelEven
     }
 }
 
-void FoloniumOverviewEffect::startOverview(qreal initialProgress)
+void FoloniumOverviewEffect::holdGestureBegin(PointerHoldGestureBeginEvent *event)
+{
+    if (event->fingerCount != kFingers || effects->isScreenLocked()) {
+        return;
+    }
+    if (m_state != State::Normal || m_open) {
+        return;
+    }
+    // A three-finger hold opens the all-desktop state directly. Swiping while
+    // the hold continues turns the same gesture into tab switching.
+    startOverview(1.0, 2);
+    m_holdOpened = m_open;
+}
+
+void FoloniumOverviewEffect::holdGestureEnd(PointerHoldGestureEndEvent *)
+{
+    if (!m_holdOpened) {
+        return;
+    }
+    m_holdOpened = false;
+    if (m_open) {
+        closeOverview(true);
+    }
+}
+
+void FoloniumOverviewEffect::holdGestureCancelled(PointerHoldGestureCancelEvent *)
+{
+    if (!m_holdOpened) {
+        return;
+    }
+    m_holdOpened = false;
+    if (m_open) {
+        closeOverview(false);
+    }
+}
+
+void FoloniumOverviewEffect::swipeGestureBegin(PointerSwipeGestureBeginEvent *event)
+{
+    if (event->fingerCount != kFingers || !m_holdOpened || !m_open) {
+        return;
+    }
+    // The hold already showed the desktop level. Moving the same fingers now
+    // switches into the selected window's tabs, when it has any.
+    if (!m_tabMode) {
+        enterTabMode();
+    }
+}
+
+void FoloniumOverviewEffect::swipeGestureUpdate(PointerSwipeGestureUpdateEvent *event)
+{
+    if (!m_holdOpened || !m_open) {
+        return;
+    }
+    moveFocusBy(event->delta);
+}
+
+void FoloniumOverviewEffect::swipeGestureEnd(PointerSwipeGestureEndEvent *)
+{
+    if (!m_holdOpened) {
+        return;
+    }
+    m_holdOpened = false;
+    if (m_open) {
+        closeOverview(true);
+    }
+}
+
+void FoloniumOverviewEffect::swipeGestureCancelled(PointerSwipeGestureCancelEvent *)
+{
+    if (!m_holdOpened) {
+        return;
+    }
+    m_holdOpened = false;
+    if (m_open) {
+        closeOverview(false);
+    }
+}
+
+void FoloniumOverviewEffect::startOverview(qreal initialProgress, int forcedLevel)
 {
     if (m_open) {
         return;
@@ -472,7 +550,9 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
     }
 
     int targetLevel = 1;
-    if (otherActivity) {
+    if (forcedLevel >= 1 && forcedLevel <= 3) {
+        targetLevel = forcedLevel;
+    } else if (otherActivity) {
         targetLevel = 3;
     } else if (otherDesktop || currentActivityWindows <= 1) {
         targetLevel = 2;
@@ -507,6 +587,7 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
     }
     hideKittyPanel();
     m_progress = std::clamp(initialProgress, 0.0, 1.0);
+    m_progressSettled = initialProgress >= 0.999;
     Q_EMIT progressChanged();
     Q_EMIT zoomChanged();
     m_open = true;
@@ -723,6 +804,7 @@ void FoloniumOverviewEffect::animationFinished()
         }
         m_commitOnClose = false;
         m_progressSettled = false;
+        m_holdOpened = false;
         m_tabMode = false;
         m_tabs.clear();
         m_tabRects.clear();
@@ -907,6 +989,57 @@ QVector<QRectF> FoloniumOverviewEffect::layoutRects(int count, const QRectF &are
         const int row = i / columns;
         rects.append(QRectF(startX + column * (cellW + padding),
                             startY + row * (cellH + padding), cellW, cellH));
+    }
+    return rects;
+}
+
+QVector<QRectF> FoloniumOverviewEffect::layoutTabRects(int count, const QRectF &area, qreal gap) const
+{
+    QVector<QRectF> rects;
+    if (count <= 0 || !area.isValid()) {
+        return rects;
+    }
+
+    if (m_layoutStyle != QStringLiteral("grid")) {
+        // A clock ring, but with much smaller cards than window/desktop cells:
+        // tab cards should read like pills, not full previews.
+        constexpr qreal kPi = 3.14159265358979323846;
+        const QPointF center = area.center();
+        if (count == 1) {
+            const qreal w = std::min(area.width() * 0.28, 320.0);
+            const qreal h = 54.0;
+            rects.append(QRectF(center.x() - w / 2, center.y() - h / 2, w, h));
+            return rects;
+        }
+        const qreal margin = std::max(0.0, gap);
+        const qreal radiusX = std::max(0.0, area.width() * 0.5 - margin) * 0.66;
+        const qreal radiusY = std::max(0.0, area.height() * 0.5 - margin) * 0.66;
+        const qreal cardW = std::min(area.width() * 0.20, area.width() * 1.55 / count);
+        const qreal cardH = 54.0;
+        for (int i = 0; i < count; ++i) {
+            const qreal angle = -kPi / 2.0 + 2.0 * kPi * i / count;
+            rects.append(QRectF(center.x() + radiusX * std::cos(angle) - cardW / 2.0,
+                                center.y() + radiusY * std::sin(angle) - cardH / 2.0,
+                                cardW, cardH));
+        }
+        return rects;
+    }
+
+    const int columns = count <= 2 ? count : (count <= 6 ? 3 : 4);
+    const int rows = (count + columns - 1) / columns;
+    const qreal padding = std::max(0.0, gap);
+    const qreal availableW = std::max(1.0, area.width() - 2.0 * padding);
+    const qreal cardW = std::min(320.0, (availableW - (columns - 1) * padding) / columns);
+    const qreal cardH = 56.0;
+    const qreal totalW = columns * cardW + (columns - 1) * padding;
+    const qreal totalH = rows * cardH + (rows - 1) * padding;
+    const qreal startX = area.x() + (area.width() - totalW) / 2;
+    const qreal startY = area.y() + (area.height() - totalH) / 2;
+    for (int i = 0; i < count; ++i) {
+        const int column = i % columns;
+        const int row = i / columns;
+        rects.append(QRectF(startX + column * (cardW + padding),
+                            startY + row * (cardH + padding), cardW, cardH));
     }
     return rects;
 }
@@ -1449,7 +1582,7 @@ void FoloniumOverviewEffect::layoutTabs()
     const LogicalOutput *activeScreen = effects->activeScreen();
     const QRectF screen = screenRectOf(const_cast<LogicalOutput *>(activeScreen));
     const int count = m_tabs.size();
-    const QVector<QRectF> tabRects = layoutRects(count, screen, m_padding);
+    const QVector<QRectF> tabRects = layoutTabRects(count, screen, m_padding);
 
     int active = 0;
     m_tabRects.clear();

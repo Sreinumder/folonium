@@ -67,6 +67,8 @@ Uninstalling:
     under the cursor.
   - It uses a saver script that saves all the tiling state of each screen and desktop and remembers it. so the state persists even after logout/shutdown.
 - It features a gesture-driven spatial window overview:
+  - A three-finger hold opens the all-desktop state directly; swiping while
+    holding switches into that window's tabs.
   - Pinch three fingers in to zoom the current desktop's windows out. A
     single-window desktop goes straight to the all-desktop state.
   - Keep pinching to show the existing desktops that have windows in close

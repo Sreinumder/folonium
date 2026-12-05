@@ -41,6 +41,7 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(bool tabMode READ tabMode NOTIFY tabsChanged)
     Q_PROPERTY(QVariantList tabs READ tabs NOTIFY tabsChanged)
     Q_PROPERTY(int selectedTab READ selectedTab NOTIFY tabsChanged)
+    Q_PROPERTY(bool overviewGestureInProgress READ overviewGestureInProgress)
     Q_PROPERTY(QString tabWindowId READ tabWindowId NOTIFY tabsChanged)
     Q_PROPERTY(int tabWindowWidth READ tabWindowWidth NOTIFY tabsChanged)
     Q_PROPERTY(int tabWindowHeight READ tabWindowHeight NOTIFY tabsChanged)
@@ -79,6 +80,7 @@ public:
     bool tabMode() const { return m_tabMode; }
     QVariantList tabs() const { return m_tabs; }
     int selectedTab() const { return m_selectedTab; }
+    bool overviewGestureInProgress() const { return m_open || isRunning(); }
     QString tabWindowId() const { return m_tabWindowId; }
     int tabWindowWidth() const;
     int tabWindowHeight() const;
@@ -93,6 +95,15 @@ public:
     void pinchGestureEnd(PointerPinchGestureEndEvent *event) override;
     void pinchGestureCancelled(PointerPinchGestureCancelEvent *event) override;
 
+    void swipeGestureBegin(PointerSwipeGestureBeginEvent *event) override;
+    void swipeGestureUpdate(PointerSwipeGestureUpdateEvent *event) override;
+    void swipeGestureEnd(PointerSwipeGestureEndEvent *event) override;
+    void swipeGestureCancelled(PointerSwipeGestureCancelEvent *event) override;
+
+    void holdGestureBegin(PointerHoldGestureBeginEvent *event) override;
+    void holdGestureEnd(PointerHoldGestureEndEvent *event) override;
+    void holdGestureCancelled(PointerHoldGestureCancelEvent *event) override;
+
 Q_SIGNALS:
     void progressChanged();
     void zoomChanged();
@@ -105,13 +116,14 @@ Q_SIGNALS:
 private:
     void loadSettings();
     void setState(State state);
-    void startOverview(qreal initialProgress);
+    void startOverview(qreal initialProgress, int forcedLevel = 0);
     void setProgress(qreal progress);
     void captureRealLayout();
     QHash<EffectWindow *, QRectF> sourceRectsFor(const QList<EffectWindow *> &windows,
                                                  const QRectF &screen,
                                                  const QRectF &monocleArea) const;
     QVector<QRectF> layoutRects(int count, const QRectF &area, qreal gap) const;
+    QVector<QRectF> layoutTabRects(int count, const QRectF &area, qreal gap) const;
     void closeOverview(bool commit);
     void commitSelection();
     void startProgress(qreal target);
@@ -144,6 +156,7 @@ private:
     bool m_open = false;
     bool m_monocleGesture = false;
     bool m_gestureBlocked = false;
+    bool m_holdOpened = false;
     bool m_progressSettled = false;
     bool m_selectionMoved = false;
     bool m_commitOnClose = false;
