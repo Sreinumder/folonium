@@ -435,6 +435,7 @@ Item {
 
             anchors.fill: parent
             visible: root.showNumbers && cells.length > 0
+            z: 4
 
             Repeater {
                 model: desktopNumbers.cells
