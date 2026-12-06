@@ -63,8 +63,9 @@ Uninstalling:
     - Define different sets of config like above.
   - Monocle stacks every window on the desktop as a full-screen window, like
     the main branch. The gesture overview gives that stack a traversable slot
-    grid, and pinch-out outside the overview toggles monocle for the window
-    under the cursor.
+    grid, and the all-desktop level gives each stacked window its own
+    desktop-sized cell. Pinch-out outside the overview toggles monocle for the
+    window under the cursor.
   - It uses a saver script that saves all the tiling state of each screen and desktop and remembers it. so the state persists even after logout/shutdown.
 - It features a gesture-driven spatial window overview:
   - Pinch three fingers in to zoom the current desktop's windows out. A
@@ -98,7 +99,9 @@ Uninstalling:
     configurable, including `0`.
     Use `folonium-overview-settings` (`numbers`, `titles`, `padding`, `gap`,
     `design`, `layout`, `show`). The experimental clock/radial layout is the
-    default; `layout grid` restores the packed grid.
+    default; `layout grid` restores the packed grid. The clock layout grows its
+    cells with the available space, so two desktops or windows use nearly half
+    the screen each.
   - The real windows shrink into the overview without a black fade frame, and
     kitty's quick-access panel is hidden while the overview is open.
   - Outside the overview, pinch out to toggle monocle for the window under the

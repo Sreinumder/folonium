@@ -111,6 +111,8 @@ private:
     QHash<EffectWindow *, QRectF> sourceRectsFor(const QList<EffectWindow *> &windows,
                                                  const QRectF &screen,
                                                  const QRectF &monocleArea) const;
+    QList<EffectWindow *> monocleGroupFor(const QList<EffectWindow *> &windows,
+                                          const QRectF &screen) const;
     QVector<QRectF> layoutRects(int count, const QRectF &area, qreal gap) const;
     QVector<QRectF> layoutTabRects(int count, const QRectF &area, qreal gap) const;
     void closeOverview(bool commit);

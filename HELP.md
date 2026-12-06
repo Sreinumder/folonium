@@ -155,6 +155,12 @@ assigned in a stable window-id order, so changing focus never reshuffles the
 overview. Outside the overview, a three-finger pinch out toggles monocle for the
 window under the cursor.
 
+When the whole desktop is one monocle stack, the all-desktop radial level gives
+each stacked window its own desktop-sized cell instead of packing them into one
+cell. That makes the stack read as separate desktops, and opening such a desktop
+skips the single-desktop level 1. Floating windows are left out of this
+promotion, so a mixed desktop keeps its normal cell.
+
 ## Touchpad gesture
 
 One gesture does everything:
@@ -280,8 +286,10 @@ folonium-overview-settings layout grid|clock
 
 Defaults are numbers on, titles on, padding `8`, window gap `2` and `clock`
 layout. Use `layout grid` for the packed grid and `layout clock` for the
-radial/clock arrangement. The `design` presets set padding, gap and numbering
-in one step. Each window also reserves about 2%
+radial/clock arrangement. The clock layout solves the largest non-overlapping
+cell for the item count, so two desktops or windows grow to nearly half the
+screen each instead of leaving a small ring in the middle. The `design` presets
+set padding, gap and numbering in one step. Each window also reserves about 2%
 per side, so the selected-window scale stays inside its own space instead of
 overlapping its neighbours. The selection pointer gives small windows more
 gravity: they are easier to acquire and resist being handed over to a much

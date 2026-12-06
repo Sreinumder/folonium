@@ -95,25 +95,22 @@ Item {
         }
     }
 
-    // Desktop cells behind the windows when the user pinches further.
+    // Desktop cells behind the windows when the user pinches further. A
+    // monocle desktop contributes one cell per stacked window.
     Repeater {
         model: KWinComponents.VirtualDesktopModel {}
 
         delegate: Item {
             id: desktopCell
             required property QtObject desktop
-            required property int index
 
             readonly property string desktopId: String(desktop.id)
-            readonly property var cell: effect.desktopCells[desktopId]
+            readonly property var cells: effect.desktopCells[desktopId] !== undefined
+                                         ? effect.desktopCells[desktopId] : []
 
-            visible: cell !== undefined
-            opacity: (root.tabMode ? 0 : (root.level === 2 && cell !== undefined) ? root.p : 0)
-            x: cell !== undefined ? cell[0] : 0
-            y: cell !== undefined ? cell[1] : 0
-            width: cell !== undefined ? cell[2] : 0
-            height: cell !== undefined ? cell[3] : 0
-            clip: true
+            anchors.fill: parent
+            visible: cells.length > 0
+            opacity: (root.tabMode ? 0 : (root.level === 2 && cells.length > 0) ? root.p : 0)
 
             Behavior on opacity {
                 NumberAnimation {
@@ -123,15 +120,29 @@ Item {
                 }
             }
 
-            KWinComponents.DesktopBackground {
-                anchors.fill: parent
-                activity: root.activity
-                desktop: desktopCell.desktop
-                outputName: root.targetScreen.name
-            }
-            Rectangle {
-                anchors.fill: parent
-                color: Qt.rgba(0, 0, 0, 0.48)
+            Repeater {
+                model: desktopCell.cells
+
+                delegate: Item {
+                    required property var modelData
+
+                    x: modelData[0]
+                    y: modelData[1]
+                    width: modelData[2]
+                    height: modelData[3]
+                    clip: true
+
+                    KWinComponents.DesktopBackground {
+                        anchors.fill: parent
+                        activity: root.activity
+                        desktop: desktopCell.desktop
+                        outputName: root.targetScreen.name
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        color: Qt.rgba(0, 0, 0, 0.48)
+                    }
+                }
             }
         }
     }
@@ -374,7 +385,7 @@ Item {
 
             Rectangle {
                 visible: root.showTitles && tile.height >= 42 && tile.width >= 80
-                readonly property int bandHeight: Math.min(28, Math.max(20, Math.round(tile.height * 0.22)))
+                readonly property int bandHeight: Math.min(30, Math.max(22, Math.round(tile.height * 0.22)))
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
@@ -384,22 +395,22 @@ Item {
 
                 Row {
                     anchors.fill: parent
-                    anchors.leftMargin: 8
-                    anchors.rightMargin: 8
-                    spacing: 6
+                    anchors.leftMargin: 9
+                    anchors.rightMargin: 9
+                    spacing: 7
 
                     Kirigami.Icon {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 16
-                        height: 16
+                        width: 18
+                        height: 18
                         source: tile.window.icon
                     }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(1, parent.width - 22)
+                        width: Math.max(1, parent.width - 25)
                         text: tile.window.caption
                         color: "white"
-                        font.pixelSize: 12
+                        font.pixelSize: 13
                         elide: Text.ElideRight
                     }
                 }
@@ -408,28 +419,43 @@ Item {
     }
 
     // Desktop numbers sit above the windows so they stay readable even when a
-    // window fills most of its cell.
+    // window fills most of its cell. A monocle desktop can have several cells;
+    // label only the first one.
     Repeater {
         model: KWinComponents.VirtualDesktopModel {}
 
-        delegate: Text {
+        delegate: Item {
+            id: desktopNumbers
+
             required property QtObject desktop
 
             readonly property string desktopId: String(desktop.id)
-            readonly property var cell: effect.desktopCells[desktopId]
+            readonly property var cells: effect.desktopCells[desktopId] !== undefined
+                                         ? effect.desktopCells[desktopId] : []
 
-            visible: root.showNumbers && cell !== undefined &&
-                     cell[2] >= 44 && cell[3] >= 34
-            opacity: root.tabMode ? 0 : (root.level === 2 ? root.p : 0)
-            x: cell !== undefined ? cell[0] + 10 : 0
-            y: cell !== undefined ? cell[1] + 8 : 0
-            z: 4
-            text: desktop.x11DesktopNumber
-            color: "white"
-            font.pixelSize: 13
-            font.weight: Font.DemiBold
-            style: Text.Outline
-            styleColor: Qt.rgba(0, 0, 0, 0.6)
+            anchors.fill: parent
+            visible: root.showNumbers && cells.length > 0
+
+            Repeater {
+                model: desktopNumbers.cells
+
+                delegate: Text {
+                    required property var modelData
+                    required property int index
+
+                    visible: index === 0 && modelData[2] >= 44 && modelData[3] >= 34
+                    opacity: root.tabMode ? 0 : (root.level === 2 ? root.p : 0)
+                    x: modelData[0] + 10
+                    y: modelData[1] + 8
+                    z: 4
+                    text: desktopNumbers.desktop.x11DesktopNumber
+                    color: "white"
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                    style: Text.Outline
+                    styleColor: Qt.rgba(0, 0, 0, 0.6)
+                }
+            }
         }
     }
 
@@ -449,7 +475,7 @@ Item {
             z: 4
             text: modelData.name
             color: modelData.current ? root.accent : "white"
-            font.pixelSize: 14
+            font.pixelSize: 15
             font.weight: Font.DemiBold
             style: Text.Outline
             styleColor: Qt.rgba(0, 0, 0, 0.65)
@@ -586,10 +612,10 @@ Item {
             Image {
                 visible: parent.tabIcon !== ""
                 anchors.left: parent.left
-                anchors.leftMargin: 10
+                anchors.leftMargin: 11
                 anchors.verticalCenter: parent.verticalCenter
-                width: 20
-                height: 20
+                width: 22
+                height: 22
                 source: parent.tabIcon !== "" ? "file://" + parent.tabIcon : ""
                 fillMode: Image.PreserveAspectFit
             }
@@ -597,21 +623,21 @@ Item {
             Kirigami.Icon {
                 visible: parent.tabIcon === "" && parent.hasIcon
                 anchors.left: parent.left
-                anchors.leftMargin: 11
+                anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-                width: 18
-                height: 18
+                width: 20
+                height: 20
                 source: root.tabAppIcon
             }
 
             Text {
                 anchors.fill: parent
-                anchors.leftMargin: (parent.tabIcon !== "" || parent.hasIcon) ? 38 : 12
-                anchors.rightMargin: 38
+                anchors.leftMargin: (parent.tabIcon !== "" || parent.hasIcon) ? 41 : 13
+                anchors.rightMargin: 40
                 verticalAlignment: Text.AlignVCenter
                 text: modelData.title
                 color: "white"
-                font.pixelSize: 13
+                font.pixelSize: 14
                 elide: Text.ElideRight
             }
 
@@ -620,8 +646,8 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: parent.selected ? 24 : 10
                 anchors.verticalCenter: parent.verticalCenter
-                width: 14
-                height: 14
+                width: 16
+                height: 16
                 source: "audio-volume-high"
                 color: "white"
             }
@@ -653,7 +679,7 @@ Item {
             z: 4
             text: modelData.number
             color: (modelData.currentActivity && modelData.currentDesktop) ? root.accent : "white"
-            font.pixelSize: 11
+            font.pixelSize: 12
             font.weight: Font.DemiBold
             style: Text.Outline
             styleColor: Qt.rgba(0, 0, 0, 0.6)

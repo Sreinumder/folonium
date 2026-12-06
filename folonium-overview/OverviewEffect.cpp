@@ -434,6 +434,7 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
     //   windows in another activity          -> level 3
     //   windows on another desktop           -> level 2
     //   one window on this desktop           -> level 2
+    //   a monocle stack on this desktop      -> level 2 (no separate level 1)
     //   otherwise                            -> level 1
     // The gesture is blocked only when there is no eligible window anywhere.
     const QList<VirtualDesktop *> desktops = effects->desktops();
@@ -442,6 +443,7 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
     int currentActivityWindows = 0;
     bool otherActivity = false;
     bool otherDesktop = false;
+    QList<EffectWindow *> currentDesktopWindows;
     for (EffectWindow *window : effects->stackingOrder()) {
         if (!eligible(window, true)) {
             continue;
@@ -454,10 +456,21 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
         ++currentActivityWindows;
         VirtualDesktop *desktop = desktopFor(window, desktops);
         if (!desktop || desktop == current) {
+            if (desktop) {
+                currentDesktopWindows.append(window);
+            }
             continue;
         }
         otherDesktop = true;
     }
+
+    // A monocle desktop already looks desktop-like at level 2, so opening it
+    // should skip the window-ring level 1 entirely.
+    const QRectF activeScreenRect = screenRectOf(const_cast<LogicalOutput *>(effects->activeScreen()));
+    const QList<EffectWindow *> currentMonocle = monocleGroupFor(currentDesktopWindows, activeScreenRect);
+    const bool currentIsMonocle = activeScreenRect.isValid() &&
+        currentMonocle.size() >= 2 &&
+        currentMonocle.size() == currentDesktopWindows.size();
 
     if (totalWindows == 0) {
         m_gestureBlocked = true;
@@ -474,7 +487,7 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
     int targetLevel = 1;
     if (otherActivity) {
         targetLevel = 3;
-    } else if (otherDesktop || currentActivityWindows <= 1) {
+    } else if (otherDesktop || currentActivityWindows <= 1 || currentIsMonocle) {
         targetLevel = 2;
     }
 
@@ -802,20 +815,13 @@ VirtualDesktop *FoloniumOverviewEffect::desktopFor(EffectWindow *window, const Q
     return desktops.contains(desktop) ? desktop : nullptr;
 }
 
-QHash<EffectWindow *, QRectF> FoloniumOverviewEffect::sourceRectsFor(const QList<EffectWindow *> &windows,
-                                                                     const QRectF &screen,
-                                                                     const QRectF &monocleArea) const
+QList<EffectWindow *> FoloniumOverviewEffect::monocleGroupFor(const QList<EffectWindow *> &windows,
+                                                               const QRectF &screen) const
 {
-    QHash<EffectWindow *, QRectF> result;
-    if (windows.isEmpty()) {
-        return result;
-    }
-
     // A monocle desktop is a stack of windows sharing one full-screen
     // geometry. Floating windows can live on the same desktop without being
-    // part of that stack, so only the largest matching full-screen group is
-    // expanded into the synthetic slot grid; everything else keeps its real
-    // rectangle.
+    // part of that stack, so return only the largest matching full-screen
+    // group; everything else keeps its real rectangle.
     QList<EffectWindow *> monocleGroup;
     for (EffectWindow *candidate : windows) {
         const QRectF candidateRect = rectFor(candidate);
@@ -833,6 +839,19 @@ QHash<EffectWindow *, QRectF> FoloniumOverviewEffect::sourceRectsFor(const QList
             monocleGroup = group;
         }
     }
+    return monocleGroup;
+}
+
+QHash<EffectWindow *, QRectF> FoloniumOverviewEffect::sourceRectsFor(const QList<EffectWindow *> &windows,
+                                                                     const QRectF &screen,
+                                                                     const QRectF &monocleArea) const
+{
+    QHash<EffectWindow *, QRectF> result;
+    if (windows.isEmpty()) {
+        return result;
+    }
+
+    QList<EffectWindow *> monocleGroup = monocleGroupFor(windows, screen);
 
     if (monocleGroup.size() >= 2) {
         stableWindowOrder(monocleGroup);
@@ -859,8 +878,9 @@ QVector<QRectF> FoloniumOverviewEffect::layoutRects(int count, const QRectF &are
 
     if (m_layoutStyle != QStringLiteral("grid")) {
         // Clock/radial layout: items sit around the screen centre, starting at
-        // the top and moving clockwise. Cell size shrinks with the count so a
-        // full ring stays inside the screen.
+        // the top and moving clockwise. For every count, find the largest cell
+        // that still fits the ring without overlapping. That lets two items
+        // use nearly half the screen each instead of sitting in a small ring.
         constexpr qreal kPi = 3.14159265358979323846;
         const QPointF center = area.center();
         if (count == 1) {
@@ -871,16 +891,60 @@ QVector<QRectF> FoloniumOverviewEffect::layoutRects(int count, const QRectF &are
         }
 
         const qreal margin = std::max(0.0, gap);
-        const qreal radiusX = std::max(0.0, area.width() * 0.5 - margin) * 0.66;
-        const qreal radiusY = std::max(0.0, area.height() * 0.5 - margin) * 0.66;
-        qreal cellW = std::min(area.width() * 0.30, area.width() * 2.05 / count);
-        qreal cellH = cellW * area.height() / area.width();
-        const qreal maxCellH = area.height() * 0.30;
-        if (cellH > maxCellH) {
-            cellH = maxCellH;
-            cellW = cellH * area.width() / area.height();
+        qreal cosMax = 0.0;
+        qreal sinMax = 0.0;
+        for (int i = 0; i < count; ++i) {
+            const qreal angle = -kPi / 2.0 + 2.0 * kPi * i / count;
+            cosMax = std::max(cosMax, std::abs(std::cos(angle)));
+            sinMax = std::max(sinMax, std::abs(std::sin(angle)));
         }
 
+        // Try growing the cell until the ring either leaves the screen or two
+        // cells get closer than the configured padding.
+        auto fits = [&](qreal fraction) {
+            const qreal cellW = area.width() * fraction;
+            const qreal cellH = area.height() * fraction;
+            const qreal usableW = area.width() - cellW - 2.0 * margin;
+            const qreal usableH = area.height() - cellH - 2.0 * margin;
+            if (usableW <= 0.0 || usableH <= 0.0) {
+                return false;
+            }
+            const qreal radiusX = cosMax > 0.001 ? usableW / (2.0 * cosMax) : usableW / 2.0;
+            const qreal radiusY = sinMax > 0.001 ? usableH / (2.0 * sinMax) : usableH / 2.0;
+            QVector<QRectF> trial;
+            trial.reserve(count);
+            for (int i = 0; i < count; ++i) {
+                const qreal angle = -kPi / 2.0 + 2.0 * kPi * i / count;
+                trial.append(QRectF(center.x() + radiusX * std::cos(angle) - cellW / 2.0,
+                                    center.y() + radiusY * std::sin(angle) - cellH / 2.0,
+                                    cellW, cellH));
+            }
+            for (int a = 0; a < trial.size(); ++a) {
+                const QRectF inflated = trial[a].adjusted(-margin / 2.0, -margin / 2.0,
+                                                          margin / 2.0, margin / 2.0);
+                for (int b = a + 1; b < trial.size(); ++b) {
+                    if (inflated.intersects(trial[b])) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        };
+
+        qreal fraction = 0.04;
+        for (qreal candidate = 0.49; candidate >= 0.04; candidate -= 0.005) {
+            if (fits(candidate)) {
+                fraction = candidate;
+                break;
+            }
+        }
+
+        const qreal cellW = area.width() * fraction;
+        const qreal cellH = area.height() * fraction;
+        const qreal usableW = area.width() - cellW - 2.0 * margin;
+        const qreal usableH = area.height() - cellH - 2.0 * margin;
+        const qreal radiusX = cosMax > 0.001 ? usableW / (2.0 * cosMax) : usableW / 2.0;
+        const qreal radiusY = sinMax > 0.001 ? usableH / (2.0 * sinMax) : usableH / 2.0;
         for (int i = 0; i < count; ++i) {
             const qreal angle = -kPi / 2.0 + 2.0 * kPi * i / count;
             const qreal x = center.x() + radiusX * std::cos(angle) - cellW / 2.0;
@@ -924,16 +988,16 @@ QVector<QRectF> FoloniumOverviewEffect::layoutTabRects(int count, const QRectF &
         constexpr qreal kPi = 3.14159265358979323846;
         const QPointF center = area.center();
         if (count == 1) {
-            const qreal w = std::min(area.width() * 0.28, 320.0);
-            const qreal h = 54.0;
+            const qreal w = std::min(area.width() * 0.30, 340.0);
+            const qreal h = 58.0;
             rects.append(QRectF(center.x() - w / 2, center.y() - h / 2, w, h));
             return rects;
         }
         const qreal margin = std::max(0.0, gap);
         const qreal radiusX = std::max(0.0, area.width() * 0.5 - margin) * 0.66;
         const qreal radiusY = std::max(0.0, area.height() * 0.5 - margin) * 0.66;
-        const qreal cardW = std::min(area.width() * 0.20, area.width() * 1.55 / count);
-        const qreal cardH = 54.0;
+        const qreal cardW = std::min(area.width() * 0.22, area.width() * 1.60 / count);
+        const qreal cardH = 58.0;
         for (int i = 0; i < count; ++i) {
             const qreal angle = -kPi / 2.0 + 2.0 * kPi * i / count;
             rects.append(QRectF(center.x() + radiusX * std::cos(angle) - cardW / 2.0,
@@ -947,8 +1011,8 @@ QVector<QRectF> FoloniumOverviewEffect::layoutTabRects(int count, const QRectF &
     const int rows = (count + columns - 1) / columns;
     const qreal padding = std::max(0.0, gap);
     const qreal availableW = std::max(1.0, area.width() - 2.0 * padding);
-    const qreal cardW = std::min(320.0, (availableW - (columns - 1) * padding) / columns);
-    const qreal cardH = 56.0;
+    const qreal cardW = std::min(330.0, (availableW - (columns - 1) * padding) / columns);
+    const qreal cardH = 58.0;
     const qreal totalW = columns * cardW + (columns - 1) * padding;
     const qreal totalH = rows * cardH + (rows - 1) * padding;
     const qreal startX = area.x() + (area.width() - totalW) / 2;
@@ -1135,20 +1199,60 @@ void FoloniumOverviewEffect::rebuildLayout()
             }
         }
 
-        const QVector<QRectF> cellRects = layoutRects(populated.size(), screen, m_padding);
-
-        for (int i = 0; i < populated.size(); ++i) {
-            VirtualDesktop *desktop = populated[i];
-            const QRectF cell = cellRects.value(i);
-            cells.insert(desktop->id(), QVariantList{cell.x(), cell.y(), cell.width(), cell.height()});
-
+        // A monocle desktop is a stack of full-screen windows. Give every
+        // window in that stack its own desktop-sized cell, so the radial view
+        // shows them separately even before the user zooms into the desktop.
+        struct DesktopItem {
+            VirtualDesktop *desktop;
+            QList<EffectWindow *> windows;
+            bool monocleWindow;
+        };
+        QList<DesktopItem> items;
+        for (VirtualDesktop *desktop : populated) {
             const QList<EffectWindow *> windows = grouped.value(desktop);
-            if (windows.isEmpty()) {
+            QList<EffectWindow *> monocle = monocleGroupFor(windows, screen);
+            const bool promoted = monocle.size() >= 2 && monocle.size() == windows.size();
+            if (promoted) {
+                stableWindowOrder(monocle);
+                for (EffectWindow *window : monocle) {
+                    items.append(DesktopItem{desktop, QList<EffectWindow *>{window}, true});
+                }
+            } else {
+                items.append(DesktopItem{desktop, windows, false});
+            }
+        }
+
+        const QVector<QRectF> cellRects = layoutRects(items.size(), screen, m_padding);
+
+        for (int i = 0; i < items.size(); ++i) {
+            const DesktopItem &item = items[i];
+            const QRectF cell = cellRects.value(i);
+
+            QVariantList desktopCells = cells.value(item.desktop->id()).toList();
+            desktopCells.append(QVariantList{cell.x(), cell.y(), cell.width(), cell.height()});
+            cells.insert(item.desktop->id(), desktopCells);
+
+            if (item.monocleWindow) {
+                EffectWindow *window = item.windows.first();
+                QRectF mapped = cell;
+                const qreal insetX = std::max(qreal(m_windowGap), mapped.width() * 0.02);
+                const qreal insetY = std::max(qreal(m_windowGap), mapped.height() * 0.02);
+                mapped.adjust(insetX, insetY, -insetX, -insetY);
+                if (mapped.width() <= 0 || mapped.height() <= 0) {
+                    continue;
+                }
+                const QString id = window->internalId().toString();
+                layout.insert(id, QVariantList{mapped.x(), mapped.y(), mapped.width(), mapped.height()});
+                rects.insert(id, mapped);
                 continue;
             }
-            const auto source = sourceRectsFor(windows, screen, screen);
+
+            if (item.windows.isEmpty()) {
+                continue;
+            }
+            const auto source = sourceRectsFor(item.windows, screen, screen);
             const qreal scale = cell.width() / screen.width();
-            for (EffectWindow *window : windows) {
+            for (EffectWindow *window : item.windows) {
                 const QRectF r = source.value(window);
                 QRectF mapped(cell.x() + (r.x() - screen.x()) * scale,
                               cell.y() + (r.y() - screen.y()) * scale,
