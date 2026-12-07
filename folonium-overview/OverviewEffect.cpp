@@ -189,7 +189,8 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
     m_tabPrefetchTimer->setSingleShot(true);
     m_tabPrefetchTimer->setInterval(120);
     connect(m_tabPrefetchTimer, &QTimer::timeout, this, [this]() {
-        if (!m_open || m_tabMode || m_selectedId.isEmpty()) {
+        if (!m_open || m_tabMode || m_selectedId.isEmpty() ||
+                m_gestureMode == QStringLiteral("single")) {
             return;
         }
         if (EffectWindow *window = effects->findWindow(QUuid(m_selectedId))) {
@@ -255,6 +256,14 @@ bool FoloniumOverviewEffect::supported()
 void FoloniumOverviewEffect::reconfigure(ReconfigureFlags)
 {
     loadSettings();
+    if (m_gestureMode == QStringLiteral("single")) {
+        if (m_tabMode) {
+            exitTabMode();
+        }
+        if (m_open && m_level != 2) {
+            setLevel(2);
+        }
+    }
     if (m_open) {
         rebuildLayout();
         effects->addRepaintFull();
@@ -270,6 +279,8 @@ void FoloniumOverviewEffect::loadSettings()
     m_windowGap = std::clamp(group.readEntry(QStringLiteral("WindowGap"), 2), 0, 32);
     const QString layout = group.readEntry(QStringLiteral("Layout"), QStringLiteral("clock"));
     m_layoutStyle = layout == QStringLiteral("grid") ? QStringLiteral("grid") : QStringLiteral("clock");
+    const QString gesture = group.readEntry(QStringLiteral("GestureMode"), QStringLiteral("full"));
+    m_gestureMode = gesture == QStringLiteral("single") ? QStringLiteral("single") : QStringLiteral("full");
     Q_EMIT settingsChanged();
 }
 
@@ -335,32 +346,34 @@ void FoloniumOverviewEffect::pinchGestureUpdate(PointerPinchGestureUpdateEvent *
 
     m_minScale = std::min(m_minScale, event->scale);
 
-    // Tab view works from either the single-desktop or all-desktop level, so a
-    // single-window desktop can still jump from level 2 to its tabs.
-    const qreal tabsEnterScale = m_selectionMoved ? 1.05 : kTabsScale;
-    if (!m_tabMode && m_level <= 2 && event->scale > tabsEnterScale) {
-        enterTabMode();
-    } else if (m_tabMode && event->scale < kTabsExitScale) {
-        exitTabMode();
-    }
+    if (m_gestureMode != QStringLiteral("single")) {
+        // Tab view works from either the single-desktop or all-desktop level,
+        // so a single-window desktop can still jump from level 2 to its tabs.
+        const qreal tabsEnterScale = m_selectionMoved ? 1.05 : kTabsScale;
+        if (!m_tabMode && m_level <= 2 && event->scale > tabsEnterScale) {
+            enterTabMode();
+        } else if (m_tabMode && event->scale < kTabsExitScale) {
+            exitTabMode();
+        }
 
-    if (!m_tabMode) {
-        if (event->scale < kActivitiesScale) {
-            setLevel(3);
-        } else if (m_level >= 3 && event->scale > kBackToDesktopsScale &&
-                   (m_level > m_levelFloor || m_minScale < kActivitiesScale)) {
-            setLevel(2);
-        } else if (event->scale < (m_selectionMoved ? 0.76 : kAllDesktopsScale)) {
-            setLevel(2);
-        } else if (m_level == 2 && event->scale > kBackToDesktopScale &&
-                   event->scale > m_minScale + kZoomInDelta &&
-                   (m_level > m_levelFloor || m_minScale < kAllDesktopsScale)) {
-            // Relaxing the pinch zooms back into the desktop the focus pointer
-            // is on, keeping the selected window.
-            setLevel(1);
-            if (!m_progressSettled || m_progress < 0.999) {
-                m_progressSettled = true;
-                startProgress(1.0);
+        if (!m_tabMode) {
+            if (event->scale < kActivitiesScale) {
+                setLevel(3);
+            } else if (m_level >= 3 && event->scale > kBackToDesktopsScale &&
+                       (m_level > m_levelFloor || m_minScale < kActivitiesScale)) {
+                setLevel(2);
+            } else if (event->scale < (m_selectionMoved ? 0.76 : kAllDesktopsScale)) {
+                setLevel(2);
+            } else if (m_level == 2 && event->scale > kBackToDesktopScale &&
+                       event->scale > m_minScale + kZoomInDelta &&
+                       (m_level > m_levelFloor || m_minScale < kAllDesktopsScale)) {
+                // Relaxing the pinch zooms back into the desktop the focus
+                // pointer is on, keeping the selected window.
+                setLevel(1);
+                if (!m_progressSettled || m_progress < 0.999) {
+                    m_progressSettled = true;
+                    startProgress(1.0);
+                }
             }
         }
     }
@@ -485,7 +498,11 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
     }
 
     int targetLevel = 1;
-    if (otherActivity) {
+    if (m_gestureMode == QStringLiteral("single")) {
+        // One fixed level: desktops with monocle stacks split into separate
+        // cells. No desktop, activity or tab level changes.
+        targetLevel = 2;
+    } else if (otherActivity) {
         targetLevel = 3;
     } else if (otherDesktop || currentActivityWindows <= 1 || currentIsMonocle) {
         targetLevel = 2;
@@ -525,8 +542,10 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
     m_open = true;
     setState(State::Overview);
     setRunning(true);
-    if (EffectWindow *window = effects->findWindow(QUuid(m_selectedId))) {
-        requestTabs(window);
+    if (m_gestureMode != QStringLiteral("single")) {
+        if (EffectWindow *window = effects->findWindow(QUuid(m_selectedId))) {
+            requestTabs(window);
+        }
     }
     if (!isRunning()) {
         m_open = false;
@@ -773,13 +792,23 @@ void FoloniumOverviewEffect::animationFinished()
 
 bool FoloniumOverviewEffect::eligible(EffectWindow *window, bool anyActivity) const
 {
-    if (!window || window->isDeleted() || window->isHidden() || window->isMinimized()) {
+    if (!window || window->isDeleted()) {
+        return false;
+    }
+    // Minimized windows still have a place in the overview so they can be
+    // selected and restored. isHidden() is true for them, so only apply that
+    // filter to windows that are actually visible.
+    const bool minimized = window->isMinimized();
+    if (!minimized && window->isHidden()) {
         return false;
     }
     if (!anyActivity && !window->isOnCurrentActivity()) {
         return false;
     }
-    if (window->isFullScreen() || window->isNotification() || window->isOnScreenDisplay() || window->isSpecialWindow()) {
+    if (!minimized && window->isFullScreen()) {
+        return false;
+    }
+    if (window->isNotification() || window->isOnScreenDisplay() || window->isSpecialWindow()) {
         return false;
     }
     if (!window->isNormalWindow() && !window->isDialog()) {
@@ -982,31 +1011,22 @@ QVector<QRectF> FoloniumOverviewEffect::layoutTabRects(int count, const QRectF &
         return rects;
     }
 
-    // Tab cards are taller than the old pills so the icon can sit above the
-    // title plate at a readable size and overlap its top edge.
-    constexpr qreal kTabCardHeight = 102.0;
-
     if (m_layoutStyle != QStringLiteral("grid")) {
-        // A clock ring of tab cards: a large icon above a dark title plate.
+        // A clock ring, but with much smaller cards than window/desktop cells:
+        // tab cards should read like pills, not full previews.
         constexpr qreal kPi = 3.14159265358979323846;
         const QPointF center = area.center();
         if (count == 1) {
-            const qreal w = std::min(area.width() * 0.30, 360.0);
-            const qreal h = kTabCardHeight;
+            const qreal w = std::min(area.width() * 0.30, 340.0);
+            const qreal h = 58.0;
             rects.append(QRectF(center.x() - w / 2, center.y() - h / 2, w, h));
             return rects;
         }
         const qreal margin = std::max(0.0, gap);
-        // Taller cards need a slightly wider ring once there are many tabs,
-        // otherwise neighbouring icons and plates start to overlap.
-        qreal radiusFactor = 0.66;
-        if (count > 8) {
-            radiusFactor = std::min(0.88, 0.66 + (count - 8) * 0.03);
-        }
-        const qreal radiusX = std::max(0.0, area.width() * 0.5 - margin) * radiusFactor;
-        const qreal radiusY = std::max(0.0, area.height() * 0.5 - margin) * radiusFactor;
-        const qreal cardW = std::min(360.0, area.width() * 1.50 / count);
-        const qreal cardH = kTabCardHeight;
+        const qreal radiusX = std::max(0.0, area.width() * 0.5 - margin) * 0.66;
+        const qreal radiusY = std::max(0.0, area.height() * 0.5 - margin) * 0.66;
+        const qreal cardW = std::min(area.width() * 0.22, area.width() * 1.60 / count);
+        const qreal cardH = 58.0;
         for (int i = 0; i < count; ++i) {
             const qreal angle = -kPi / 2.0 + 2.0 * kPi * i / count;
             rects.append(QRectF(center.x() + radiusX * std::cos(angle) - cardW / 2.0,
@@ -1016,12 +1036,12 @@ QVector<QRectF> FoloniumOverviewEffect::layoutTabRects(int count, const QRectF &
         return rects;
     }
 
-    const int columns = count <= 2 ? count : (count <= 6 ? 3 : (count <= 12 ? 4 : 5));
+    const int columns = count <= 2 ? count : (count <= 6 ? 3 : 4);
     const int rows = (count + columns - 1) / columns;
     const qreal padding = std::max(0.0, gap);
     const qreal availableW = std::max(1.0, area.width() - 2.0 * padding);
-    const qreal cardW = std::min(360.0, (availableW - (columns - 1) * padding) / columns);
-    const qreal cardH = kTabCardHeight;
+    const qreal cardW = std::min(330.0, (availableW - (columns - 1) * padding) / columns);
+    const qreal cardH = 58.0;
     const qreal totalW = columns * cardW + (columns - 1) * padding;
     const qreal totalH = rows * cardH + (rows - 1) * padding;
     const qreal startX = area.x() + (area.width() - totalW) / 2;
@@ -1091,6 +1111,82 @@ void FoloniumOverviewEffect::rebuildLayout()
     QVariantList activityList;
     QVariantList activityDesktopList;
     QHash<QString, QRectF> rects;
+
+    auto mapWindowInto = [&](EffectWindow *window, const QRectF &target) {
+        QRectF mapped = target;
+        const qreal insetX = std::max(qreal(m_windowGap), mapped.width() * 0.02);
+        const qreal insetY = std::max(qreal(m_windowGap), mapped.height() * 0.02);
+        mapped.adjust(insetX, insetY, -insetX, -insetY);
+        if (mapped.width() <= 0 || mapped.height() <= 0) {
+            return;
+        }
+        const QString id = window->internalId().toString();
+        layout.insert(id, QVariantList{mapped.x(), mapped.y(), mapped.width(), mapped.height()});
+        rects.insert(id, mapped);
+    };
+
+    // Maps a desktop's windows into one cell. Minimized windows get a compact
+    // shelf at the bottom instead of overlapping the expanded active window.
+    auto mapDesktopWindows = [&](const QList<EffectWindow *> &windows, const QRectF &cell) {
+        QList<EffectWindow *> active;
+        QList<EffectWindow *> minimized;
+        for (EffectWindow *window : windows) {
+            if (window->isMinimized()) {
+                minimized.append(window);
+            } else {
+                active.append(window);
+            }
+        }
+
+        if (minimized.isEmpty()) {
+            const auto source = sourceRectsFor(windows, screen, screen);
+            const qreal scale = cell.width() / screen.width();
+            for (EffectWindow *window : windows) {
+                const QRectF r = source.value(window);
+                QRectF mapped(cell.x() + (r.x() - screen.x()) * scale,
+                              cell.y() + (r.y() - screen.y()) * scale,
+                              r.width() * scale, r.height() * scale);
+                mapWindowInto(window, mapped.intersected(cell));
+            }
+            return;
+        }
+
+        const bool hasActive = !active.isEmpty();
+        const qreal shelfHeight = hasActive
+            ? std::clamp(cell.height() * 0.26, 56.0, 120.0)
+            : cell.height();
+        const QRectF activeArea(cell.x(), cell.y(), cell.width(),
+                                std::max(0.0, cell.height() - shelfHeight));
+        const QRectF shelf(cell.x(), cell.y() + cell.height() - shelfHeight,
+                           cell.width(), shelfHeight);
+
+        if (hasActive) {
+            const auto source = sourceRectsFor(active, screen, screen);
+            const qreal scale = activeArea.width() / screen.width();
+            for (EffectWindow *window : active) {
+                const QRectF r = source.value(window);
+                QRectF mapped(activeArea.x() + (r.x() - screen.x()) * scale,
+                              activeArea.y() + (r.y() - screen.y()) * scale,
+                              r.width() * scale, r.height() * scale);
+                mapWindowInto(window, mapped.intersected(activeArea));
+            }
+        }
+
+        const int count = minimized.size();
+        const qreal gap = 4.0;
+        const int columns = std::min(count, std::max(1, int(shelf.width() / std::max(1.0, shelfHeight * 0.75))));
+        const int rows = (count + columns - 1) / columns;
+        const qreal tileW = std::max(1.0, (shelf.width() - (columns - 1) * gap) / columns);
+        const qreal tileH = std::max(1.0, (shelf.height() - (rows - 1) * gap) / rows);
+        for (int i = 0; i < count; ++i) {
+            const int column = i % columns;
+            const int row = i / columns;
+            const QRectF tile(shelf.x() + column * (tileW + gap),
+                              shelf.y() + row * (tileH + gap),
+                              tileW, tileH);
+            mapWindowInto(minimized[i], tile);
+        }
+    };
 
     if (m_level >= 3) {
         const QString currentActivity = effects->currentActivity();
@@ -1174,27 +1270,7 @@ void FoloniumOverviewEffect::rebuildLayout()
                 if (windows.isEmpty()) {
                     continue;
                 }
-                const auto source = sourceRectsFor(windows, screen, screen);
-                const qreal scale = subCell.width() / screen.width();
-                for (EffectWindow *window : windows) {
-                    const QRectF r = source.value(window);
-                    QRectF mapped(subCell.x() + (r.x() - screen.x()) * scale,
-                                  subCell.y() + (r.y() - screen.y()) * scale,
-                                  r.width() * scale, r.height() * scale);
-                    mapped = mapped.intersected(subCell);
-                    if (mapped.width() <= 0 || mapped.height() <= 0) {
-                        continue;
-                    }
-                    const qreal insetX = std::max(qreal(m_windowGap), mapped.width() * 0.02);
-                    const qreal insetY = std::max(qreal(m_windowGap), mapped.height() * 0.02);
-                    mapped.adjust(insetX, insetY, -insetX, -insetY);
-                    if (mapped.width() <= 0 || mapped.height() <= 0) {
-                        continue;
-                    }
-                    const QString id = window->internalId().toString();
-                    layout.insert(id, QVariantList{mapped.x(), mapped.y(), mapped.width(), mapped.height()});
-                    rects.insert(id, mapped);
-                }
+                mapDesktopWindows(windows, subCell);
             }
         }
     } else if (m_level >= 2) {
@@ -1242,44 +1318,14 @@ void FoloniumOverviewEffect::rebuildLayout()
             cells.insert(item.desktop->id(), desktopCells);
 
             if (item.monocleWindow) {
-                EffectWindow *window = item.windows.first();
-                QRectF mapped = cell;
-                const qreal insetX = std::max(qreal(m_windowGap), mapped.width() * 0.02);
-                const qreal insetY = std::max(qreal(m_windowGap), mapped.height() * 0.02);
-                mapped.adjust(insetX, insetY, -insetX, -insetY);
-                if (mapped.width() <= 0 || mapped.height() <= 0) {
-                    continue;
-                }
-                const QString id = window->internalId().toString();
-                layout.insert(id, QVariantList{mapped.x(), mapped.y(), mapped.width(), mapped.height()});
-                rects.insert(id, mapped);
+                mapWindowInto(item.windows.first(), cell);
                 continue;
             }
 
             if (item.windows.isEmpty()) {
                 continue;
             }
-            const auto source = sourceRectsFor(item.windows, screen, screen);
-            const qreal scale = cell.width() / screen.width();
-            for (EffectWindow *window : item.windows) {
-                const QRectF r = source.value(window);
-                QRectF mapped(cell.x() + (r.x() - screen.x()) * scale,
-                              cell.y() + (r.y() - screen.y()) * scale,
-                              r.width() * scale, r.height() * scale);
-                mapped = mapped.intersected(cell);
-                if (mapped.width() <= 0 || mapped.height() <= 0) {
-                    continue;
-                }
-                const qreal insetX = std::max(qreal(m_windowGap), mapped.width() * 0.02);
-                const qreal insetY = std::max(qreal(m_windowGap), mapped.height() * 0.02);
-                mapped.adjust(insetX, insetY, -insetX, -insetY);
-                if (mapped.width() <= 0 || mapped.height() <= 0) {
-                    continue;
-                }
-                const QString id = window->internalId().toString();
-                layout.insert(id, QVariantList{mapped.x(), mapped.y(), mapped.width(), mapped.height()});
-                rects.insert(id, mapped);
-            }
+            mapDesktopWindows(item.windows, cell);
         }
     } else {
         const QList<EffectWindow *> windows = grouped.value(current);
@@ -1467,7 +1513,7 @@ int FoloniumOverviewEffect::tabWindowHeight() const
 
 void FoloniumOverviewEffect::enterTabMode()
 {
-    if (m_tabMode) {
+    if (m_tabMode || m_gestureMode == QStringLiteral("single")) {
         return;
     }
     EffectWindow *window = effects->findWindow(QUuid(m_selectedId));

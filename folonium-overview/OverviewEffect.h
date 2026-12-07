@@ -156,6 +156,7 @@ private:
     int m_padding = 0;
     int m_windowGap = 2;
     QString m_layoutStyle = QStringLiteral("clock");
+    QString m_gestureMode = QStringLiteral("full");
     int m_level = 0;
     QPointF m_pointer;
     QPointF m_velocity;

@@ -260,7 +260,7 @@ Item {
         model: KWinComponents.WindowFilterModel {
             screenName: root.targetScreen.name
             windowModel: KWinComponents.WindowModel {}
-            minimizedWindows: false
+            minimizedWindows: true
             windowType: ~KWinComponents.WindowFilterModel.Dock &
                         ~KWinComponents.WindowFilterModel.Desktop &
                         ~KWinComponents.WindowFilterModel.Notification &
@@ -313,7 +313,8 @@ Item {
             height: tile.lh * root.zoom
             opacity: (root.tabMode ? 0 : 1) *
                      (present ? (selected ? 1 : (1 - 0.32 * root.p)) *
-                              (startLr !== undefined ? 1 : root.p) : 0)
+                              (startLr !== undefined ? 1 : root.p) : 0) *
+                     (tile.window.minimized ? 0.55 : 1)
             scale: selected ? (1 + 0.03 * root.p) : 1
             transformOrigin: Item.Center
             z: selected ? 2 : 1 + Math.min(0.9, window.stackingOrder / 10000)
@@ -363,6 +364,17 @@ Item {
                 anchors.fill: parent
                 clip: true
 
+                // Minimized windows often have no fresh thumbnail. Show the
+                // app icon behind it so the tile never reads as empty.
+                Kirigami.Icon {
+                    visible: tile.window.minimized
+                    anchors.centerIn: parent
+                    width: Math.min(parent.width, parent.height) * 0.34
+                    height: width
+                    source: tile.window.icon
+                    opacity: 0.9
+                }
+
                 KWinComponents.WindowThumbnail {
                     readonly property real windowAspect: tile.window.width / Math.max(1, tile.window.height)
                     readonly property real tileAspect: tile.width / Math.max(1, tile.height)
@@ -384,8 +396,33 @@ Item {
             }
 
             Rectangle {
+                visible: tile.window.minimized
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 6
+                width: 22
+                height: 22
+                radius: 11
+                color: Qt.rgba(0, 0, 0, 0.72)
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.2)
+                z: 2
+
+                Kirigami.Icon {
+                    anchors.centerIn: parent
+                    width: 13
+                    height: 13
+                    source: "window-minimize"
+                    color: "white"
+                }
+            }
+
+            Rectangle {
+                id: windowTitleBand
                 visible: root.showTitles && tile.height >= 42 && tile.width >= 80
                 readonly property int bandHeight: Math.min(30, Math.max(22, Math.round(tile.height * 0.22)))
+                readonly property int iconSize: Math.round(
+                    Math.max(28, Math.min(52, Math.min(bandHeight * 1.9, tile.height * 0.62))))
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
@@ -393,25 +430,41 @@ Item {
                 opacity: root.p
                 color: Qt.rgba(0, 0, 0, 0.72)
 
-                Row {
-                    anchors.fill: parent
-                    anchors.leftMargin: 9
-                    anchors.rightMargin: 9
-                    spacing: 7
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.leftMargin: windowTitleBand.iconSize + 17
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    text: tile.window.caption
+                    color: "white"
+                    font.pixelSize: 13
+                    elide: Text.ElideRight
+                }
 
-                    Kirigami.Icon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 18
-                        height: 18
-                        source: tile.window.icon
+                // The window icon is much larger than the title band and is
+                // centred on its top edge, so it visibly grows out of the dark
+                // background while the title stays readable beside it.
+                Item {
+                    id: windowIconBadge
+                    anchors.left: parent.left
+                    anchors.leftMargin: 8
+                    y: -windowTitleBand.iconSize / 2
+                    width: windowTitleBand.iconSize
+                    height: windowTitleBand.iconSize
+                    z: 1
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Math.min(15, width * 0.28)
+                        color: Qt.rgba(0, 0, 0, 0.55)
+                        border.width: 1
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
                     }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.max(1, parent.width - 25)
-                        text: tile.window.caption
-                        color: "white"
-                        font.pixelSize: 13
-                        elide: Text.ElideRight
+                    Kirigami.Icon {
+                        anchors.fill: parent
+                        anchors.margins: 3
+                        source: tile.window.icon
                     }
                 }
             }
@@ -592,110 +645,76 @@ Item {
     Repeater {
         model: root.tabMode ? effect.tabs : []
 
-        delegate: Item {
-            id: tabCard
+        delegate: Rectangle {
             required property var modelData
 
             readonly property bool selected: modelData.index === effect.selectedTab
+            readonly property bool hasIcon: root.tabAppIcon !== ""
             readonly property string tabIcon: modelData.icon ? String(modelData.icon) : ""
-            readonly property bool hasAppIcon: root.tabAppIcon !== ""
-            readonly property real iconSize: 64
-            readonly property real plateHeight: 46
 
             x: modelData.x - root.screenX
             y: modelData.y - root.screenY
             width: modelData.w
             height: modelData.h
             z: 6
+            radius: Math.min(9, height * 0.16)
+            color: selected ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.92)
+                            : Qt.rgba(0, 0, 0, 0.84)
+            border.width: selected ? 3 : 1
+            border.color: selected ? root.accent : Qt.rgba(1, 1, 1, 0.22)
 
-            // Dark title plate. The icon is drawn above it and overlaps the
-            // top edge, so the icon visibly grows out of the plate.
-            Rectangle {
-                id: titlePlate
+            Image {
+                visible: parent.tabIcon !== ""
                 anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: tabCard.plateHeight
-                radius: Math.min(14, height * 0.30)
-                color: tabCard.selected
-                    ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.92)
-                    : Qt.rgba(0, 0, 0, 0.84)
-                border.width: tabCard.selected ? 3 : 1
-                border.color: tabCard.selected ? root.accent : Qt.rgba(1, 1, 1, 0.22)
-
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.max(1, parent.width - 72)
-                    verticalAlignment: Text.AlignVCenter
-                    horizontalAlignment: Text.AlignHCenter
-                    text: tabCard.modelData.title
-                    color: "white"
-                    font.pixelSize: 15
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
-                }
-
-                Kirigami.Icon {
-                    visible: tabCard.modelData.media === true
-                    anchors.right: parent.right
-                    anchors.rightMargin: tabCard.modelData.active ? 26 : 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 16
-                    height: 16
-                    source: "audio-volume-high"
-                    color: "white"
-                }
-
-                Rectangle {
-                    visible: tabCard.modelData.active
-                    width: 8
-                    height: 8
-                    radius: 4
-                    anchors.right: parent.right
-                    anchors.rightMargin: 10
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: root.accent
-                }
+                anchors.leftMargin: 11
+                anchors.verticalCenter: parent.verticalCenter
+                width: 22
+                height: 22
+                source: parent.tabIcon !== "" ? "file://" + parent.tabIcon : ""
+                fillMode: Image.PreserveAspectFit
             }
 
-            // Large icon badge, centered above the title plate.
-            Item {
-                id: iconBadge
-                anchors.horizontalCenter: parent.horizontalCenter
-                y: 0
-                width: tabCard.iconSize
-                height: tabCard.iconSize
-                z: 1
-                scale: tabCard.selected ? 1.06 : 1.0
+            Kirigami.Icon {
+                visible: parent.tabIcon === "" && parent.hasIcon
+                anchors.left: parent.left
+                anchors.leftMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                width: 20
+                height: 20
+                source: root.tabAppIcon
+            }
 
-                Behavior on scale {
-                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
-                }
+            Text {
+                anchors.fill: parent
+                anchors.leftMargin: (parent.tabIcon !== "" || parent.hasIcon) ? 41 : 13
+                anchors.rightMargin: 40
+                verticalAlignment: Text.AlignVCenter
+                text: modelData.title
+                color: "white"
+                font.pixelSize: 14
+                elide: Text.ElideRight
+            }
 
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Math.min(18, width * 0.28)
-                    color: Qt.rgba(0, 0, 0, 0.38)
-                    border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.16)
-                }
+            Kirigami.Icon {
+                visible: modelData.media === true
+                anchors.right: parent.right
+                anchors.rightMargin: parent.selected ? 24 : 10
+                anchors.verticalCenter: parent.verticalCenter
+                width: 16
+                height: 16
+                source: "audio-volume-high"
+                color: "white"
+            }
 
-                Image {
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    visible: tabCard.tabIcon !== ""
-                    source: tabCard.tabIcon !== "" ? "file://" + tabCard.tabIcon : ""
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                }
-
-                Kirigami.Icon {
-                    anchors.fill: parent
-                    anchors.margins: 4
-                    visible: tabCard.tabIcon === "" && tabCard.hasAppIcon
-                    source: root.tabAppIcon
-                }
+            Rectangle {
+                visible: modelData.active
+                width: 7
+                height: 7
+                radius: 3.5
+                anchors.right: parent.right
+                anchors.rightMargin: 10
+                anchors.verticalCenter: parent.verticalCenter
+                color: root.accent
             }
         }
     }

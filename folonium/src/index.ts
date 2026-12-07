@@ -393,6 +393,10 @@ var Window = class {
     this.id = id;
     this.name = name;
     this.minSize = minSize;
+    // Minimized windows keep their place in the engine order but do not take
+    // part in the visible layout. That lets the remaining windows expand
+    // without losing the restore order.
+    this.minimized = false;
   }
 };
 // Tile trees can come from dbus/disk, so they are validated and bounded to
@@ -1023,15 +1027,16 @@ var CustomEngine = class {
     return out;
   }
   layoutCount() {
-    const layouts = this.customLayoutsForCount(this.windows.length);
+    const layouts = this.customLayoutsForCount(this.visibleWindowCount());
     return layouts.length > 0 ? layouts.length : 1;
   }
   layoutIndex() {
-    const layouts = this.customLayoutsForCount(this.windows.length);
+    const count = this.visibleWindowCount();
+    const layouts = this.customLayoutsForCount(count);
     if (layouts.length === 0) {
       return -1;
     }
-    const entry = this.selectedCustomLayout(this.windows.length);
+    const entry = this.selectedCustomLayout(count);
     const index = entry === null ? -1 : layouts.indexOf(entry);
     return index >= 0 ? index : -1;
   }
@@ -1257,13 +1262,21 @@ var CustomEngine = class {
   cycleVerticalRatio(backwards) {
     return this.cycleRatio(2 /* Vertical */, backwards);
   }
+  visibleWindows() {
+    return this.windows.filter((window) => window.minimized !== true);
+  }
+  visibleWindowCount() {
+    return this.visibleWindows().length;
+  }
   buildLayout() {
     const rootTile = new Tile();
-    // Disown any tracked window beyond the selected layout's capacity so it
-    // becomes floating instead of occupying a ghost slot.
+    const windows = this.visibleWindows();
+    // Disown any visible window beyond the selected layout's capacity so it
+    // becomes floating instead of occupying a ghost slot. Minimized windows
+    // stay parked outside the visible list and keep their order.
     const capacity = this.tiledCapacity();
-    if (this.windows.length > capacity) {
-      this.windows = this.windows.slice(0, capacity);
+    if (windows.length > capacity) {
+      windows.length = capacity;
     }
     this.tileMap.clear();
     this.windowTiles.clear();
@@ -1276,14 +1289,14 @@ var CustomEngine = class {
       this.currentAst = null;
       this.currentKey = null;
       this.builtKey = null;
-      this.currentCount = this.windows.length;
-      for (const window of this.windows) {
+      this.currentCount = windows.length;
+      for (const window of windows) {
         rootTile.windows.push(window);
         this.windowTiles.set(window, rootTile);
       }
       return rootTile;
     }
-    const count = this.windows.length;
+    const count = windows.length;
     if (count === 0) {
       this.currentAst = null;
       this.currentKey = null;
@@ -1304,12 +1317,12 @@ var CustomEngine = class {
     this.builtKey = custom.key;
     this.currentCount = count;
     const cursor = { i: 0 };
-    this.buildTile(rootTile, custom.ast, cursor);
+    this.buildTile(rootTile, custom.ast, cursor, windows);
     return rootTile;
   }
-  buildTile(tile, node, cursor) {
+  buildTile(tile, node, cursor, windows) {
     if (node.kind === "leaf") {
-      const window = this.windows[cursor.i];
+      const window = windows[cursor.i];
       cursor.i += 1;
       if (window === void 0) {
         return;
@@ -1324,7 +1337,7 @@ var CustomEngine = class {
     for (let i = 0; i < node.children.length; i += 1) {
       const child = tile.addChild();
       child.size = node.sizes[i] ?? 1;
-      this.buildTile(child, node.children[i], cursor);
+      this.buildTile(child, node.children[i], cursor, windows);
     }
   }
   addWindow(window) {
@@ -1402,7 +1415,7 @@ var CustomEngine = class {
   // or with just one, has nothing to stack, so it stays on the tiled layout and
   // the monocle toggle is a no-op there.
   monocleActive() {
-    return this.settings !== void 0 && this.settings.monocle === true && this.windows.length > 1;
+    return this.settings !== void 0 && this.settings.monocle === true && this.visibleWindowCount() > 1;
   }
   tiledCapacity() {
     if (this.monocleActive()) {
@@ -1429,12 +1442,12 @@ var CustomEngine = class {
     if (this.windowTiles instanceof Map && this.windowTiles.size > 0) {
       return this.windowTiles.size;
     }
-    return this.windows.length;
+    return this.visibleWindowCount();
   }
   // Steps through the selected tab's layouts for the chosen count. A tab with
   // no matching layout has nothing to cycle.
   cycleVariant(backwards) {
-    const layouts = this.customLayoutsForCount(this.windows.length);
+    const layouts = this.customLayoutsForCount(this.visibleWindowCount());
     if (layouts.length <= 1) {
       return false;
     }
@@ -3684,6 +3697,12 @@ var Driver = class {
       this.draggingWindows.clear();
       return;
     }
+    // Tell the engine which windows are minimized. It keeps them in order but
+    // leaves them out of the visible layout, so a [1 1] desktop becomes [1]
+    // while one window is minimized and returns to [1 1] on restore.
+    for (const [kwinWindow, engineWindow] of this.windowMap) {
+      engineWindow.minimized = kwinWindow.minimized === true;
+    }
     this.engineRootTile = this.tilingEngine.buildLayout();
     this.tileMap = buildLayout(rootTile, this.engineRootTile);
     this.kwinRootTile = rootTile;
@@ -3763,6 +3782,12 @@ var Driver = class {
     }
     for (const kwinWindow of this.windowMap.keys()) {
       if (!tiledWindows.has(kwinWindow)) {
+        // A minimized window is parked outside the visible layout, not
+        // floating. Leave its properties alone; the next unminimize rebuild
+        // puts it back into a real tile.
+        if (kwinWindow.minimized) {
+          continue;
+        }
         console().debug(
           "setting",
           kwinWindow.resourceClass,
@@ -3790,6 +3815,9 @@ var Driver = class {
     this.tileMap.clear();
     this.kwinRootTile = null;
     this.engineRootTile = null;
+    for (const [kwinWindow, engineWindow] of this.windowMap) {
+      engineWindow.minimized = kwinWindow.minimized === true;
+    }
     const engineRootTile = this.tilingEngine.buildLayout();
     this.engineRootTile = engineRootTile;
     const invertedWindowMap = new Map(
@@ -3812,7 +3840,7 @@ var Driver = class {
       stack.push(...engineTile.children);
     }
     for (const kwinWindow of this.windowMap.keys()) {
-      if (!tiledWindows.has(kwinWindow)) {
+      if (!tiledWindows.has(kwinWindow) && !kwinWindow.minimized) {
         this.untiledWindows.add(kwinWindow);
       }
     }

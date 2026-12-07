@@ -15,6 +15,9 @@ Usage: $(basename "$0") <command> [value]
   gap <pixels>       extra gap around each window (0 .. 32)
   design <name>      compact | balanced | spacious | minimal
   layout <name>      grid | clock (clock is the default)
+  gesture <mode>     full | single
+                     full = all pinch levels and tabs
+                     single = one fixed desktop/monocle level only
   show               print the current values
 
 Settings live in kwinrc under [$GROUP].
@@ -68,6 +71,12 @@ case "${1:-}" in
             *) echo "layout must be grid or clock" >&2; exit 2 ;;
         esac
         ;;
+    gesture)
+        case "${2:-}" in
+            full|single) write GestureMode "$2" ;;
+            *) echo "gesture must be full or single" >&2; exit 2 ;;
+        esac
+        ;;
     design)
         case "${2:-}" in
             compact)
@@ -106,6 +115,7 @@ case "${1:-}" in
         printf 'padding: %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key Padding --default 8)"
         printf 'gap:     %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key WindowGap --default 2)"
         printf 'layout:  %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key Layout --default clock)"
+        printf 'gesture: %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key GestureMode --default full)"
         exit 0
         ;;
     -h|--help|help)

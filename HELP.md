@@ -161,6 +161,19 @@ cell. That makes the stack read as separate desktops, and opening such a desktop
 skips the single-desktop level 1. Floating windows are left out of this
 promotion, so a mixed desktop keeps its normal cell.
 
+## Minimized windows
+
+Minimized windows stay in the tiling engine's order but are left out of the
+visible tile layout. A `[1 1]` desktop therefore becomes `[1]` while one window
+is minimized, and returns to `[1 1]` when the window is restored. The remaining
+window expands instead of leaving an empty slot.
+
+In the overview, minimized windows are shown dimmed and carry a minimize badge.
+On the all-desktop level they sit in a compact shelf at the bottom of their
+desktop cell, so they do not overlap the expanded active window. Selecting a
+minimized window restores and focuses it. Window title bands also use a large
+app icon that overlaps the top edge of the dark band.
+
 ## Touchpad gesture
 
 One gesture does everything:
@@ -215,11 +228,10 @@ their tab bars:
   not appear.
 - **Dolphin** works once the AT-SPI bus is enabled; restart it if necessary.
 
-The clock-layout tab cards put a large favicon or app icon above a dark title
-plate. The icon overlaps the plate's top edge so it visibly grows out of the
-title background, and the title stays centered below it. Tab extraction is
-app-side state, so a window with no exposed AT-SPI tab list does nothing on the
-tab gesture and stays in the current level. Tab lists are
+The small clock-layout tab pills now use compact cards, so the tab title no
+longer fills the centre of the ring. Tab extraction is app-side state, so a
+window with no exposed AT-SPI tab list does nothing on the tab gesture and stays
+in the current level. Tab lists are
 cached in the background, so the grid and preview appear immediately.
 
 Tab titles come from AT-SPI. The provider matches the specific KWin window by
@@ -283,13 +295,16 @@ folonium-overview-settings padding 0     # gap around desktop cells, 0..96
 folonium-overview-settings gap 2         # extra gap around each window, 0..32
 folonium-overview-settings design compact|balanced|spacious|minimal
 folonium-overview-settings layout grid|clock
+folonium-overview-settings gesture full|single
 ```
 
 Defaults are numbers on, titles on, padding `8`, window gap `2` and `clock`
 layout. Use `layout grid` for the packed grid and `layout clock` for the
 radial/clock arrangement. The clock layout solves the largest non-overlapping
 cell for the item count, so two desktops or windows grow to nearly half the
-screen each instead of leaving a small ring in the middle. The `design` presets
+screen each instead of leaving a small ring in the middle. `gesture full` keeps
+all pinch levels and tabs; `gesture single` opens one fixed desktop/monocle
+level and ignores level and tab changes. The `design` presets
 set padding, gap and numbering in one step. Each window also reserves about 2%
 per side, so the selected-window scale stays inside its own space instead of
 overlapping its neighbours. The selection pointer gives small windows more
