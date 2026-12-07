@@ -2,8 +2,8 @@
 """List or activate application tabs through AT-SPI.
 
 Usage:
-  folonium-tabs --pid PID [--title TITLE]            -> JSON tab list
-  folonium-tabs --pid PID [--title TITLE] --activate INDEX
+  folonium-tabs --pid PID [--title TITLE] [--class CLASS]  -> JSON tab list
+  folonium-tabs --pid PID [--title TITLE] [--class CLASS] --activate INDEX
 
 The provider targets the shallowest AT-SPI page-tab list in the matching
 application window. It is intentionally small and app-agnostic: browsers and
@@ -24,17 +24,39 @@ except Exception as exc:  # pragma: no cover - reported to the caller
     raise SystemExit(2)
 
 
-def walk(node, depth=0):
-    yield node, depth
+BROWSER_HINTS = (
+    "firefox", "librewolf", "chromium", "chrome", "brave", "helium",
+    "edge", "vivaldi", "opera", "browser",
+)
+
+
+def browser_class(app_class):
+    value = (app_class or "").lower()
+    return next((hint for hint in BROWSER_HINTS if hint in value), None)
+
+
+def children(node):
+    """Return the node's children, skipping transient AT-SPI nulls."""
     try:
         count = node.get_child_count()
     except Exception:
-        return
+        return []
+    result = []
     for i in range(count):
         try:
             child = node.get_child_at_index(i)
         except Exception:
-            continue
+            child = None
+        if child is not None:
+            result.append(child)
+    return result
+
+
+def walk(node, depth=0):
+    if node is None:
+        return
+    yield node, depth
+    for child in children(node):
         yield from walk(child, depth + 1)
 
 
@@ -51,13 +73,22 @@ def app_for_pid(pid):
 
 
 def frame_for_title(app, title, geometry=None):
+    # Top-level frames are direct children of the application node. Scanning
+    # only those is much faster than walking the whole accessibility tree.
     frames = []
-    for node, _depth in walk(app):
+    for node in children(app):
         try:
             if node.get_role_name() in ("frame", "window", "dialog"):
                 frames.append(node)
         except Exception:
             continue
+    if not frames:
+        for node, _depth in walk(app):
+            try:
+                if node.get_role_name() in ("frame", "window", "dialog"):
+                    frames.append(node)
+            except Exception:
+                continue
     if not frames:
         return None
     if geometry is not None:
@@ -88,21 +119,32 @@ def frame_for_title(app, title, geometry=None):
 
 
 def tab_list_for(root):
-    best = None
-    for node, depth in walk(root):
+    # Breadth-first search for the shallowest usable page tab list. Skipping
+    # null children individually matters: a tab bar can contain an overflow
+    # button that AT-SPI reports as null, and dropping the whole list then
+    # makes the provider fall through to a deeper, unrelated tab widget.
+    from collections import deque
+
+    queue = deque([(root, 0)])
+    while queue:
+        node, depth = queue.popleft()
         try:
-            if node.get_role_name() != "page tab list":
-                continue
-            tabs = []
-            for i in range(node.get_child_count()):
-                child = node.get_child_at_index(i)
-                if child.get_role_name() == "page tab":
-                    tabs.append(child)
-            if tabs and (best is None or depth < best[0]):
-                best = (depth, node, tabs)
+            role = node.get_role_name()
         except Exception:
-            continue
-    return (best[1], best[2]) if best else (None, [])
+            role = ""
+        if role == "page tab list":
+            tabs = []
+            for child in children(node):
+                try:
+                    if child.get_role_name() == "page tab":
+                        tabs.append(child)
+                except Exception:
+                    continue
+            if tabs:
+                return node, tabs
+        for child in children(node):
+            queue.append((child, depth + 1))
+    return None, []
 
 
 def selected_index(tab_list, tabs):
@@ -174,28 +216,53 @@ def _save_icon(icon, key):
         return ""
 
 
-def _pbi_match(title):
+def _pbi_queries(title):
+    import re
+
+    queries = []
+
+    def add(query):
+        query = query.strip()
+        if len(query) >= 3 and query not in queries:
+            queries.append(query)
+
+    add(title)
+    # Strip an unread/notification counter such as "(4) " or "[2] ".
+    bare = re.sub(r'^[\(\[\{]\s*\d+\s*[\)\]\}]\s*', '', title).strip()
+    add(bare)
+    # PBI indexes the page title, which is usually one segment of the window
+    # title; the remaining segments are the app or a status suffix.
+    parts = [part.strip() for part in re.split(r'\s+[|·•—–]\s+|\s+-\s+', bare) if part.strip()]
+    for part in sorted(parts, key=len, reverse=True):
+        add(part)
+    longest = max(parts, key=len) if parts else bare
+    for length in (40, 28, 18, 12):
+        if len(longest) > length:
+            add(longest[:length])
+    return queries
+
+
+def _pbi_match(title, app_class=""):
     try:
         import dbus
         bus = dbus.SessionBus()
         obj = bus.get_object("org.kde.plasma.browser_integration", "/TabsRunner")
         iface = dbus.Interface(obj, "org.kde.krunner1")
-        queries = [title]
-        if len(title) > 28:
-            queries.extend((title[:28], title[:18], title[:10]))
-        seen = set()
+        wanted = (app_class or "").lower()
         best = None
-        for query in queries:
-            query = query.strip()
-            if not query or query in seen:
-                continue
-            seen.add(query)
+        for query in _pbi_queries(title):
             results = iface.Match(query)
             for item in results:
+                if wanted:
+                    category = str(item[2]).lower() if len(item) > 2 else ""
+                    if category and wanted not in category and category not in wanted:
+                        continue
                 item_title = str(item[1])
-                if item_title == title:
+                if item_title == query or item_title == title:
                     return item
-                if best is None and (title.startswith(item_title) or item_title.startswith(title)):
+                if best is None and len(item_title) >= 4 and (
+                        item_title in title or title.startswith(item_title) or
+                        item_title.startswith(title)):
                     best = item
             if best is not None:
                 return best
@@ -220,16 +287,53 @@ def _media_info():
         return (None, None)
 
 
+def serve_activate():
+    """Long-lived activation worker.
+
+    The effect keeps this process alive so switching tabs does not pay Python
+    and gi startup on every gesture.
+    """
+    for line in sys.stdin:
+        try:
+            request = json.loads(line)
+            pid = int(request["pid"])
+            index = int(request["index"])
+        except Exception:
+            continue
+        try:
+            app = app_for_pid(pid)
+            if app is None:
+                continue
+            geometry = None
+            if all(key in request for key in ("x", "y", "w", "h")):
+                geometry = (int(request["x"]), int(request["y"]),
+                            int(request["w"]), int(request["h"]))
+            frame = frame_for_title(app, str(request.get("title", "")), geometry) or app
+            _tabs_node, tabs = tab_list_for(frame)
+            if 0 <= index < len(tabs):
+                activate(tabs[index], index)
+        except Exception:
+            continue
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--pid", type=int, required=True)
+    parser.add_argument("--pid", type=int)
     parser.add_argument("--title", default="")
+    parser.add_argument("--class", dest="app_class", default="")
     parser.add_argument("--x", type=int)
     parser.add_argument("--y", type=int)
     parser.add_argument("--w", type=int)
     parser.add_argument("--h", type=int)
     parser.add_argument("--activate", type=int)
+    parser.add_argument("--serve", action="store_true")
     args = parser.parse_args()
+
+    if args.serve:
+        serve_activate()
+        return
+    if args.pid is None:
+        parser.error("--pid is required")
 
     app = app_for_pid(args.pid)
     if app is None:
@@ -252,14 +356,15 @@ def main():
         return
 
     active = selected_index(tabs_node, tabs)
-    media_title, media_url = _media_info()
+    use_pbi = browser_class(args.app_class) is not None
+    media_title, media_url = _media_info() if use_pbi else (None, None)
     result = []
     for i, tab in enumerate(tabs):
         try:
             name = tab.get_name()
         except Exception:
             name = ""
-        item = _pbi_match(name)
+        item = _pbi_match(name, args.app_class) if use_pbi else None
         icon = ""
         url = ""
         pbi_id = ""

@@ -178,6 +178,7 @@ private:
     QString m_tabWindowId;
     QString m_tabAppIcon;
     QProcess *m_tabProcess = nullptr;
+    QProcess *m_tabActivateServer = nullptr;
     QString m_tabRequestWindowId;
     QTimer *m_tabActivateTimer = nullptr;
     QTimer *m_tabPrefetchTimer = nullptr;

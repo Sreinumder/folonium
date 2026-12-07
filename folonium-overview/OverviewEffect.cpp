@@ -178,7 +178,7 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
 
     m_tabActivateTimer = new QTimer(this);
     m_tabActivateTimer->setSingleShot(true);
-    m_tabActivateTimer->setInterval(80);
+    m_tabActivateTimer->setInterval(40);
     connect(m_tabActivateTimer, &QTimer::timeout, this, [this]() {
         if (m_tabMode && m_selectedTab >= 0) {
             requestActivateTab(m_selectedTab);
@@ -187,7 +187,7 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
 
     m_tabPrefetchTimer = new QTimer(this);
     m_tabPrefetchTimer->setSingleShot(true);
-    m_tabPrefetchTimer->setInterval(160);
+    m_tabPrefetchTimer->setInterval(120);
     connect(m_tabPrefetchTimer, &QTimer::timeout, this, [this]() {
         if (!m_open || m_tabMode || m_selectedId.isEmpty()) {
             return;
@@ -1466,8 +1466,11 @@ void FoloniumOverviewEffect::enterTabMode()
         return;
     }
     const QString windowId = window->internalId().toString();
-    // A cached empty list means this window has no AT-SPI tab list; do nothing.
+    // An empty cached list may be stale (accessibility can come up late).
+    // Retry in the background instead of blocking this window's tabs forever.
     if (m_tabCache.contains(windowId) && m_tabCache.value(windowId).isEmpty()) {
+        m_tabCache.remove(windowId);
+        requestTabs(window);
         return;
     }
 
@@ -1590,6 +1593,8 @@ void FoloniumOverviewEffect::requestTabs(EffectWindow *window)
     const QRectF frame = window->frameGeometry();
     process->start(path, {QStringLiteral("--pid"), QString::number(window->pid()),
                           QStringLiteral("--title"), window->caption(),
+                          QStringLiteral("--class"),
+                          window->window() ? window->window()->resourceClass() : QString(),
                           QStringLiteral("--x"), QString::number(int(frame.x())),
                           QStringLiteral("--y"), QString::number(int(frame.y())),
                           QStringLiteral("--w"), QString::number(int(frame.width())),
@@ -1688,6 +1693,40 @@ void FoloniumOverviewEffect::requestActivateTab(int index)
         return;
     }
     const QRectF frame = window->frameGeometry();
+
+    // Keep one AT-SPI helper alive for activation. Spawning Python and loading
+    // gi for every tab is by far the largest part of the switch delay.
+    if (!m_tabActivateServer) {
+        m_tabActivateServer = new QProcess(this);
+        m_tabActivateServer->setStandardOutputFile(QProcess::nullDevice());
+        m_tabActivateServer->setStandardErrorFile(QProcess::nullDevice());
+        connect(m_tabActivateServer, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished),
+                this, [this](int, QProcess::ExitStatus) {
+                    if (m_tabActivateServer) {
+                        m_tabActivateServer->deleteLater();
+                        m_tabActivateServer = nullptr;
+                    }
+                });
+        m_tabActivateServer->start(path, {QStringLiteral("--serve")});
+    }
+
+    if (m_tabActivateServer && m_tabActivateServer->state() == QProcess::Running) {
+        QJsonObject request;
+        request.insert(QStringLiteral("pid"), window->pid());
+        request.insert(QStringLiteral("title"), window->caption());
+        request.insert(QStringLiteral("x"), frame.x());
+        request.insert(QStringLiteral("y"), frame.y());
+        request.insert(QStringLiteral("w"), frame.width());
+        request.insert(QStringLiteral("h"), frame.height());
+        request.insert(QStringLiteral("index"), index);
+        QByteArray line = QJsonDocument(request).toJson(QJsonDocument::Compact);
+        line.append('\n');
+        m_tabActivateServer->write(line);
+        return;
+    }
+
+    // The server is still starting (or just died); use a one-shot helper for
+    // this switch and let the server take over next time.
     QProcess::startDetached(path, {QStringLiteral("--pid"), QString::number(window->pid()),
                                    QStringLiteral("--title"), window->caption(),
                                    QStringLiteral("--x"), QString::number(int(frame.x())),
