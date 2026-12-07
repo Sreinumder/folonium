@@ -592,76 +592,110 @@ Item {
     Repeater {
         model: root.tabMode ? effect.tabs : []
 
-        delegate: Rectangle {
+        delegate: Item {
+            id: tabCard
             required property var modelData
 
             readonly property bool selected: modelData.index === effect.selectedTab
-            readonly property bool hasIcon: root.tabAppIcon !== ""
             readonly property string tabIcon: modelData.icon ? String(modelData.icon) : ""
+            readonly property bool hasAppIcon: root.tabAppIcon !== ""
+            readonly property real iconSize: 64
+            readonly property real plateHeight: 46
 
             x: modelData.x - root.screenX
             y: modelData.y - root.screenY
             width: modelData.w
             height: modelData.h
             z: 6
-            radius: Math.min(9, height * 0.16)
-            color: selected ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.92)
-                            : Qt.rgba(0, 0, 0, 0.84)
-            border.width: selected ? 3 : 1
-            border.color: selected ? root.accent : Qt.rgba(1, 1, 1, 0.22)
 
-            Image {
-                visible: parent.tabIcon !== ""
-                anchors.left: parent.left
-                anchors.leftMargin: 11
-                anchors.verticalCenter: parent.verticalCenter
-                width: 22
-                height: 22
-                source: parent.tabIcon !== "" ? "file://" + parent.tabIcon : ""
-                fillMode: Image.PreserveAspectFit
-            }
-
-            Kirigami.Icon {
-                visible: parent.tabIcon === "" && parent.hasIcon
-                anchors.left: parent.left
-                anchors.leftMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                width: 20
-                height: 20
-                source: root.tabAppIcon
-            }
-
-            Text {
-                anchors.fill: parent
-                anchors.leftMargin: (parent.tabIcon !== "" || parent.hasIcon) ? 41 : 13
-                anchors.rightMargin: 40
-                verticalAlignment: Text.AlignVCenter
-                text: modelData.title
-                color: "white"
-                font.pixelSize: 14
-                elide: Text.ElideRight
-            }
-
-            Kirigami.Icon {
-                visible: modelData.media === true
-                anchors.right: parent.right
-                anchors.rightMargin: parent.selected ? 24 : 10
-                anchors.verticalCenter: parent.verticalCenter
-                width: 16
-                height: 16
-                source: "audio-volume-high"
-                color: "white"
-            }
-
+            // Dark title plate. The icon is drawn above it and overlaps the
+            // top edge, so the icon visibly grows out of the plate.
             Rectangle {
-                visible: modelData.active
-                width: 7
-                height: 7
-                radius: 3.5
+                id: titlePlate
+                anchors.left: parent.left
                 anchors.right: parent.right
-                anchors.rightMargin: 10
-                anchors.verticalCenter: parent.verticalCenter
-                color: root.accent
+                anchors.bottom: parent.bottom
+                height: tabCard.plateHeight
+                radius: Math.min(14, height * 0.30)
+                color: tabCard.selected
+                    ? Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.92)
+                    : Qt.rgba(0, 0, 0, 0.84)
+                border.width: tabCard.selected ? 3 : 1
+                border.color: tabCard.selected ? root.accent : Qt.rgba(1, 1, 1, 0.22)
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.max(1, parent.width - 72)
+                    verticalAlignment: Text.AlignVCenter
+                    horizontalAlignment: Text.AlignHCenter
+                    text: tabCard.modelData.title
+                    color: "white"
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+
+                Kirigami.Icon {
+                    visible: tabCard.modelData.media === true
+                    anchors.right: parent.right
+                    anchors.rightMargin: tabCard.modelData.active ? 26 : 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16
+                    height: 16
+                    source: "audio-volume-high"
+                    color: "white"
+                }
+
+                Rectangle {
+                    visible: tabCard.modelData.active
+                    width: 8
+                    height: 8
+                    radius: 4
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: root.accent
+                }
+            }
+
+            // Large icon badge, centered above the title plate.
+            Item {
+                id: iconBadge
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 0
+                width: tabCard.iconSize
+                height: tabCard.iconSize
+                z: 1
+                scale: tabCard.selected ? 1.06 : 1.0
+
+                Behavior on scale {
+                    NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Math.min(18, width * 0.28)
+                    color: Qt.rgba(0, 0, 0, 0.38)
+                    border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, 0.16)
+                }
+
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    visible: tabCard.tabIcon !== ""
+                    source: tabCard.tabIcon !== "" ? "file://" + tabCard.tabIcon : ""
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                }
+
+                Kirigami.Icon {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    visible: tabCard.tabIcon === "" && tabCard.hasAppIcon
+                    source: root.tabAppIcon
+                }
             }
         }
     }

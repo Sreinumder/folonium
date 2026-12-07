@@ -982,22 +982,31 @@ QVector<QRectF> FoloniumOverviewEffect::layoutTabRects(int count, const QRectF &
         return rects;
     }
 
+    // Tab cards are taller than the old pills so the icon can sit above the
+    // title plate at a readable size and overlap its top edge.
+    constexpr qreal kTabCardHeight = 102.0;
+
     if (m_layoutStyle != QStringLiteral("grid")) {
-        // A clock ring, but with much smaller cards than window/desktop cells:
-        // tab cards should read like pills, not full previews.
+        // A clock ring of tab cards: a large icon above a dark title plate.
         constexpr qreal kPi = 3.14159265358979323846;
         const QPointF center = area.center();
         if (count == 1) {
-            const qreal w = std::min(area.width() * 0.30, 340.0);
-            const qreal h = 58.0;
+            const qreal w = std::min(area.width() * 0.30, 360.0);
+            const qreal h = kTabCardHeight;
             rects.append(QRectF(center.x() - w / 2, center.y() - h / 2, w, h));
             return rects;
         }
         const qreal margin = std::max(0.0, gap);
-        const qreal radiusX = std::max(0.0, area.width() * 0.5 - margin) * 0.66;
-        const qreal radiusY = std::max(0.0, area.height() * 0.5 - margin) * 0.66;
-        const qreal cardW = std::min(area.width() * 0.22, area.width() * 1.60 / count);
-        const qreal cardH = 58.0;
+        // Taller cards need a slightly wider ring once there are many tabs,
+        // otherwise neighbouring icons and plates start to overlap.
+        qreal radiusFactor = 0.66;
+        if (count > 8) {
+            radiusFactor = std::min(0.88, 0.66 + (count - 8) * 0.03);
+        }
+        const qreal radiusX = std::max(0.0, area.width() * 0.5 - margin) * radiusFactor;
+        const qreal radiusY = std::max(0.0, area.height() * 0.5 - margin) * radiusFactor;
+        const qreal cardW = std::min(360.0, area.width() * 1.50 / count);
+        const qreal cardH = kTabCardHeight;
         for (int i = 0; i < count; ++i) {
             const qreal angle = -kPi / 2.0 + 2.0 * kPi * i / count;
             rects.append(QRectF(center.x() + radiusX * std::cos(angle) - cardW / 2.0,
@@ -1007,12 +1016,12 @@ QVector<QRectF> FoloniumOverviewEffect::layoutTabRects(int count, const QRectF &
         return rects;
     }
 
-    const int columns = count <= 2 ? count : (count <= 6 ? 3 : 4);
+    const int columns = count <= 2 ? count : (count <= 6 ? 3 : (count <= 12 ? 4 : 5));
     const int rows = (count + columns - 1) / columns;
     const qreal padding = std::max(0.0, gap);
     const qreal availableW = std::max(1.0, area.width() - 2.0 * padding);
-    const qreal cardW = std::min(330.0, (availableW - (columns - 1) * padding) / columns);
-    const qreal cardH = 58.0;
+    const qreal cardW = std::min(360.0, (availableW - (columns - 1) * padding) / columns);
+    const qreal cardH = kTabCardHeight;
     const qreal totalW = columns * cardW + (columns - 1) * padding;
     const qreal totalH = rows * cardH + (rows - 1) * padding;
     const qreal startX = area.x() + (area.width() - totalW) / 2;

@@ -215,10 +215,11 @@ their tab bars:
   not appear.
 - **Dolphin** works once the AT-SPI bus is enabled; restart it if necessary.
 
-The small clock-layout tab pills now use compact cards, so the tab title no
-longer fills the centre of the ring. Tab extraction is app-side state, so a
-window with no exposed AT-SPI tab list does nothing on the tab gesture and stays
-in the current level. Tab lists are
+The clock-layout tab cards put a large favicon or app icon above a dark title
+plate. The icon overlaps the plate's top edge so it visibly grows out of the
+title background, and the title stays centered below it. Tab extraction is
+app-side state, so a window with no exposed AT-SPI tab list does nothing on the
+tab gesture and stays in the current level. Tab lists are
 cached in the background, so the grid and preview appear immediately.
 
 Tab titles come from AT-SPI. The provider matches the specific KWin window by
