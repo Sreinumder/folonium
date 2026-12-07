@@ -379,7 +379,7 @@ install_all() {
     restart_saver
     reload_kwin
     say "Done. Pinch in to zoom out, move to choose, relax the pinch to zoom into a desktop, release to focus."
-    say "Log out and back in once: KWin loads the compiled overview plugin and its plugin path at login."
+    say "Log out and back in once: KWin loads the compiled gesture overview plugin and its plugin path at login."
 }
 
 uninstall_all() {
@@ -416,7 +416,7 @@ case ${1:-install} in
     uninstall|remove) uninstall_all ;;
     -h|--help|help)
         say "Usage: $0 [install|uninstall]"
-        say "  install    copy and enable the tiling script, overview effect and saver"
+        say "  install    copy and enable the tiling script, both overviews and the saver"
         say "  uninstall  disable and remove them, keeping your settings"
         ;;
     *) die "unknown action '$1' (use install or uninstall)" ;;
