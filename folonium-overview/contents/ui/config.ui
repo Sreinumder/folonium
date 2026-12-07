@@ -1,0 +1,30 @@
+<?xml version='1.0' encoding='utf-8'?>
+<ui version="4.0">
+ <class>BetterOverviewEffectConfig</class>
+ <widget class="QWidget" name="BetterOverviewEffectConfig">
+  <property name="minimumSize">
+   <size>
+    <width>440</width>
+    <height>300</height>
+   </size>
+  </property>
+  <layout class="QFormLayout" name="formLayout">
+   <item row="0" column="0">
+    <widget class="QCheckBox" name="kcfg_Transpose">
+     <property name="text">
+      <string>Transpose cursor on overview toggle</string>
+     </property>
+    </widget>
+   </item>
+   <item row="1" column="0">
+    <widget class="QCheckBox" name="kcfg_TransposeDesktopClick">
+     <property name="text">
+      <string>Transpose cursor on clicking overview desktops</string>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <resources />
+ <connections />
+</ui>

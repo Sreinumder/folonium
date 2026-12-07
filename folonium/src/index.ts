@@ -1938,9 +1938,10 @@ var WindowHandler = class {
       "minimized changed on window",
       this.window.resourceClass
     );
-    // Minimizing keeps the window's slot, so restoring it does not shuffle the
-    // layout. The slot is simply left empty while it is minimized.
-    if (this.canBeTiled() && this.wantsTiled) {
+    // Rebuild even while the window itself is minimized. The engine keeps the
+    // window in restore order but leaves it out of the visible layout, so the
+    // remaining tiled windows expand instead of leaving an empty slot.
+    if (this.wantsTiled) {
       controller().queueEvent({
         t: "tileWindow",
         window: this.window
