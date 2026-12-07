@@ -13,14 +13,14 @@ DATA=${XDG_DATA_HOME:-$HOME/.local/share}
 CONFIG=${XDG_CONFIG_HOME:-$HOME/.config}
 
 SCRIPT_DIR=$DATA/kwin/scripts/folonium
-OLD_EFFECT_DIR=$DATA/kwin/effects/foloniumoverview
+SCRIPTED_EFFECT_DIR=$DATA/kwin/effects/foloniumoverview
+GESTURE_BUILD_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/folonium/gesture-overview-build
 SAVER_DIR=$DATA/folonium-saver
 SERVICE_FILE=$DATA/dbus-1/services/xyz.vaughanm.folonium.service
 SETTINGS_APP=$DATA/applications/folonium-settings.desktop
 LOCAL_PREFIX=${DATA%/share}
 BIN_DIR=$LOCAL_PREFIX/bin
 PLUGIN_DIR=$LOCAL_PREFIX/lib/qt6/plugins
-OVERVIEW_BUILD_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/folonium/overview-build
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -58,14 +58,19 @@ check_sources() {
         "$REPO/folonium/res/main.xml" \
         "$REPO/folonium/res/config.ui" \
         "$REPO/folonium/res/metadata.json" \
-        "$REPO/folonium-overview/CMakeLists.txt" \
         "$REPO/folonium-overview/metadata.json" \
-        "$REPO/folonium-overview/OverviewEffect.h" \
-        "$REPO/folonium-overview/OverviewEffect.cpp" \
-        "$REPO/folonium-overview/main.cpp" \
-        "$REPO/folonium-overview/overview-settings" \
-        "$REPO/folonium-overview/folonium-tabs" \
-        "$REPO/folonium-overview/qml/Overview.qml" \
+        "$REPO/folonium-overview/contents/config/main.xml" \
+        "$REPO/folonium-overview/contents/ui/main.qml" \
+        "$REPO/folonium-overview/contents/ui/ScreenView.qml" \
+        "$REPO/folonium-overview/contents/ui/config.ui" \
+        "$REPO/folonium-gesture-overview/CMakeLists.txt" \
+        "$REPO/folonium-gesture-overview/metadata.json" \
+        "$REPO/folonium-gesture-overview/OverviewEffect.h" \
+        "$REPO/folonium-gesture-overview/OverviewEffect.cpp" \
+        "$REPO/folonium-gesture-overview/main.cpp" \
+        "$REPO/folonium-gesture-overview/overview-settings" \
+        "$REPO/folonium-gesture-overview/folonium-tabs" \
+        "$REPO/folonium-gesture-overview/qml/Overview.qml" \
         "$REPO/folonium-saver/folonium_saver.py"; do
         [ -f "$f" ] || die "missing $f"
     done
@@ -95,10 +100,24 @@ install_settings_app() {
 }
 
 install_overview_settings() {
-    say "Installing overview settings helper to $BIN_DIR/folonium-overview-settings"
+    say "Installing gesture overview settings helper to $BIN_DIR/folonium-overview-settings"
     install -d -- "$BIN_DIR"
-    install -m 755 -- "$REPO/folonium-overview/overview-settings" "$BIN_DIR/folonium-overview-settings"
-    install -m 755 -- "$REPO/folonium-overview/folonium-tabs" "$BIN_DIR/folonium-tabs"
+    install -m 755 -- "$REPO/folonium-gesture-overview/overview-settings" "$BIN_DIR/folonium-overview-settings"
+    install -m 755 -- "$REPO/folonium-gesture-overview/overview-settings" "$BIN_DIR/folonium-gesture-settings"
+    install -m 755 -- "$REPO/folonium-gesture-overview/folonium-tabs" "$BIN_DIR/folonium-tabs"
+}
+
+install_scripted_overview() {
+    say "Installing the classic overview effect to $SCRIPTED_EFFECT_DIR"
+    rm -rf -- "$SCRIPTED_EFFECT_DIR"
+    install -d -- "$SCRIPTED_EFFECT_DIR/contents/config" "$SCRIPTED_EFFECT_DIR/contents/ui"
+    install -m 644 -- "$REPO/folonium-overview/metadata.json" "$SCRIPTED_EFFECT_DIR/metadata.json"
+    install -m 644 -- "$REPO/folonium-overview/contents/config/main.xml" \
+        "$SCRIPTED_EFFECT_DIR/contents/config/main.xml"
+    install -m 644 -- "$REPO/folonium-overview/contents/ui/"*.qml \
+        "$SCRIPTED_EFFECT_DIR/contents/ui/"
+    install -m 644 -- "$REPO/folonium-overview/contents/ui/config.ui" \
+        "$SCRIPTED_EFFECT_DIR/contents/ui/config.ui"
 }
 
 install_saver() {
@@ -147,6 +166,8 @@ reload_kwin() {
     qdbus_cmd org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
     qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect foloniumoverview >/dev/null 2>&1 || true
     qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect foloniumoverview >/dev/null 2>&1 || true
+    qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect foloniumgestureoverview >/dev/null 2>&1 || true
+    qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.loadEffect foloniumgestureoverview >/dev/null 2>&1 || true
     # The Plasma overview also reacts to touchpad swipes. kiri-mode plasma can
     # bring it back, so make sure it is not the effect holding the gesture.
     qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect overview >/dev/null 2>&1 || true
@@ -203,6 +224,28 @@ if changed:
 PYEOF
 }
 
+migrate_gesture_settings() {
+    # The compiled gesture overview now has its own effect id, so its settings
+    # no longer share the scripted overview's kwinrc group. Copy only the keys
+    # this effect owns and leave the classic overview's keys alone.
+    command -v kreadconfig6 >/dev/null 2>&1 || return 0
+    command -v kwriteconfig6 >/dev/null 2>&1 || return 0
+    local key existing value
+    for key in ShowDesktopNumbers ShowWindowTitles Padding WindowGap Layout GestureMode; do
+        existing=$(kreadconfig6 --file kwinrc \
+            --group Effect-foloniumgestureoverview --key "$key" --default "")
+        if [ -n "$existing" ]; then
+            continue
+        fi
+        value=$(kreadconfig6 --file kwinrc \
+            --group Effect-foloniumoverview --key "$key" --default "")
+        if [ -n "$value" ]; then
+            kwriteconfig6 --file kwinrc \
+                --group Effect-foloniumgestureoverview --key "$key" "$value"
+        fi
+    done
+}
+
 clear_folonium_cache() {
     # Clear folonium saver cache/state only; keep settings.json and kwinrc.
     rm -rf -- "$HOME/.cache/folonium" "$HOME/.cache/folonium-saver" "$HOME/.cache/folonium-saver-state" 2>/dev/null || true
@@ -237,7 +280,7 @@ enable_tab_accessibility() {
 }
 
 build_overview_effect() {
-    local src=$REPO/folonium-overview
+    local src=$REPO/folonium-gesture-overview
     if [ ! -d "$src" ]; then
         die "missing $src"
     fi
@@ -246,9 +289,9 @@ build_overview_effect() {
         die "epoxy development files are required to build the overview effect"
     fi
     say "Building the Folonium overview effect"
-    rm -rf -- "$OVERVIEW_BUILD_DIR"
-    mkdir -p "$OVERVIEW_BUILD_DIR/fake-vulkan/include/vulkan"
-    cat > "$OVERVIEW_BUILD_DIR/fake-vulkan/include/vulkan/vulkan.h" <<'VKEOF'
+    rm -rf -- "$GESTURE_BUILD_DIR"
+    mkdir -p "$GESTURE_BUILD_DIR/fake-vulkan/include/vulkan"
+    cat > "$GESTURE_BUILD_DIR/fake-vulkan/include/vulkan/vulkan.h" <<'VKEOF'
 #pragma once
 #define VK_API_VERSION_1_0 0
 #define VK_HEADER_VERSION 363
@@ -265,20 +308,20 @@ VKEOF
         -DCMAKE_BUILD_TYPE=Release
         -DCMAKE_INSTALL_PREFIX="$LOCAL_PREFIX"
         -DKDE_INSTALL_QTPLUGINDIR="$PLUGIN_DIR"
-        -DVulkan_INCLUDE_DIR="$OVERVIEW_BUILD_DIR/fake-vulkan/include"
+        -DVulkan_INCLUDE_DIR="$GESTURE_BUILD_DIR/fake-vulkan/include"
         -DVulkan_VERSION=1.4.0
     )
     if [ -n "$vulkan_lib" ]; then
         args+=(-DVulkan_LIBRARY="$vulkan_lib")
     fi
-    if ! cmake -S "$src" -B "$OVERVIEW_BUILD_DIR" "${args[@]}" >"$OVERVIEW_BUILD_DIR/configure.log" 2>&1; then
-        die "overview effect configure failed; see $OVERVIEW_BUILD_DIR/configure.log"
+    if ! cmake -S "$src" -B "$GESTURE_BUILD_DIR" "${args[@]}" >"$GESTURE_BUILD_DIR/configure.log" 2>&1; then
+        die "overview effect configure failed; see $GESTURE_BUILD_DIR/configure.log"
     fi
-    if ! cmake --build "$OVERVIEW_BUILD_DIR" -j"$(nproc)" >"$OVERVIEW_BUILD_DIR/build.log" 2>&1; then
-        die "overview effect build failed; see $OVERVIEW_BUILD_DIR/build.log"
+    if ! cmake --build "$GESTURE_BUILD_DIR" -j"$(nproc)" >"$GESTURE_BUILD_DIR/build.log" 2>&1; then
+        die "overview effect build failed; see $GESTURE_BUILD_DIR/build.log"
     fi
-    if ! cmake --install "$OVERVIEW_BUILD_DIR" >"$OVERVIEW_BUILD_DIR/install.log" 2>&1; then
-        die "overview effect install failed; see $OVERVIEW_BUILD_DIR/install.log"
+    if ! cmake --install "$GESTURE_BUILD_DIR" >"$GESTURE_BUILD_DIR/install.log" 2>&1; then
+        die "overview effect install failed; see $GESTURE_BUILD_DIR/install.log"
     fi
     # KWin only looks in Qt's plugin paths. Make this one visible at login.
     install -d -- "$CONFIG/environment.d" "$CONFIG/plasma-workspace/env"
@@ -294,17 +337,21 @@ EOF
 install_all() {
     check_sources
     migrate_from_polonium
+    migrate_gesture_settings
     install_script
     install_settings_app
     install_overview_settings
+    install_scripted_overview
     enable_tab_accessibility
     build_overview_effect
-    # The old QML package used the same id; the compiled plugin replaces it.
-    rm -rf -- "$OLD_EFFECT_DIR"
+    # The old gesture effect used the classid effect id; remove its binary so
+    # KWin only sees the scripted classic overview under foloniumoverview.
+    rm -f -- "$PLUGIN_DIR/kwin/effects/plugins/foloniumoverview.so"
     clear_folonium_cache
     install_saver
     set_plugin foloniumEnabled true
     set_plugin foloniumoverviewEnabled true
+    set_plugin foloniumgestureoverviewEnabled true
     # Folonium owns the three-finger gestures. Kiri registers the same swipe
     # handlers and switches its own effects in, and Plasma's overview uses a
     # four-finger swipe, so leave Kiri mode and keep Plasma's overview out of
@@ -336,25 +383,28 @@ install_all() {
 }
 
 uninstall_all() {
-    say "Disabling Folonium and the overview in kwinrc"
+    say "Disabling Folonium and both overviews in kwinrc"
     set_plugin foloniumEnabled false
     set_plugin foloniumoverviewEnabled false
+    set_plugin foloniumgestureoverviewEnabled false
 
     if kwin_running; then
-        say "Unloading KWin script and effect"
+        say "Unloading KWin script and effects"
         qdbus_cmd org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript folonium >/dev/null 2>&1 || true
         qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect foloniumoverview >/dev/null 2>&1 || true
+        qdbus_cmd org.kde.KWin /Effects org.kde.kwin.Effects.unloadEffect foloniumgestureoverview >/dev/null 2>&1 || true
     fi
 
     say "Stopping saver"
     pkill -f -- "$SAVER_DIR/folonium_saver.py" >/dev/null 2>&1 || true
 
     say "Removing installed files"
-    rm -rf -- "$SCRIPT_DIR" "$OLD_EFFECT_DIR" "$SAVER_DIR"
+    rm -rf -- "$SCRIPT_DIR" "$SCRIPTED_EFFECT_DIR" "$SAVER_DIR"
     rm -rf -- "${XDG_RUNTIME_DIR:-/tmp}"/folonium-load.* 2>/dev/null || true
     rm -f -- "$SERVICE_FILE" "$SETTINGS_APP"
-    rm -f -- "$BIN_DIR/folonium-overview-settings" "$BIN_DIR/folonium-tabs"
+    rm -f -- "$BIN_DIR/folonium-overview-settings" "$BIN_DIR/folonium-gesture-settings" "$BIN_DIR/folonium-tabs"
     rm -f -- "$PLUGIN_DIR/kwin/effects/plugins/foloniumoverview.so"
+    rm -f -- "$PLUGIN_DIR/kwin/effects/plugins/foloniumgestureoverview.so"
     rm -f -- "$CONFIG/environment.d/folonium.conf" "$CONFIG/plasma-workspace/env/folonium.sh"
 
     clear_folonium_cache

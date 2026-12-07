@@ -24,8 +24,9 @@ This repo is a fork; both halves come from other people's work.
 - **[Polonium](https://github.com/zeroxoneafour/polonium)** — the tiling script
   by Vaughan Milliman ([zeroxoneafour](https://github.com/zeroxoneafour)).
   MIT licensed. Everything in `folonium/` builds on it.
-- The gesture overview in `folonium-overview/` is written for Folonium and is
-  not the old Polonium Overview code.
+- The classic overview in `folonium-overview/` is the scripted Folonium desktop
+  grid by mj0x0. The touchpad gesture overview in
+  `folonium-gesture-overview/` is the compiled effect written for this fork.
 
 Local changes and the rule-based work are by
 [Sreinumder](https://github.com/Sreinumder).
@@ -35,11 +36,13 @@ Local changes and the rule-based work are by
 | Directory | What it is | Where it is used from |
 | --- | --- | --- |
 | `folonium/` | Folonium tiling script (Polonium v1.2.2) plus local changes) | installed copy in `~/.local/share/kwin/scripts/folonium` |
-| `folonium-overview/` | Compiled gesture overview: continuous focus pointer, two-level pinch, pinch-out monocle | plugin in `~/.local/lib/qt6/plugins/kwin/effects/plugins/foloniumoverview.so` |
+| `folonium-overview/` | Classic scripted overview: desktop cells, layout labels and MPRIS controls, opened by screen edge or shortcut | package in `~/.local/share/kwin/effects/foloniumoverview` |
+| `folonium-gesture-overview/` | Compiled touchpad overview: continuous focus pointer, multi-level pinch, tabs, monocle and minimized windows | plugin in `~/.local/lib/qt6/plugins/kwin/effects/plugins/foloniumgestureoverview.so` |
 | `folonium-saver/` | D-Bus saver service (`xyz.vaughanm.folonium`) that stores per-display state and relays overview commands to the tiling script | `~/.local/share/folonium-saver`, D-Bus activated |
 
-`install.sh` builds the compiled overview and copies the script/saver into
-place, so the running setup matches the working tree.
+`install.sh` installs both overviews and copies the script/saver into place, so
+the running setup matches the working tree. They use separate effect ids
+(`foloniumoverview` and `foloniumgestureoverview`) and can be enabled together.
 
 ## Install everything
 
@@ -50,9 +53,9 @@ place, so the running setup matches the working tree.
 ./install.sh uninstall  # keeps ~/.config/folonium/settings.json and kwinrc
 ```
 
-The installer builds and installs the compiled overview plugin, enables it,
-turns on the D-Bus saver, restarts the saver service and live-reloads the
-script. It also switches Kiri back to Plasma mode (if `kiri-mode` is installed)
+The installer builds and installs the compiled gesture overview plugin,
+installs the classic scripted overview package, enables both, turns on the
+D-Bus saver, restarts the saver service and live-reloads the script. It also switches Kiri back to Plasma mode (if `kiri-mode` is installed)
 and keeps Plasma's own overview effect out of the touchpad gesture. Folonium
 then owns the tiling layout and the pinch gesture.
 
@@ -82,15 +85,15 @@ and without it the script looks enabled but never publishes state.
 If a file was added or renamed inside the package, KWin can keep reporting the
 old path until it restarts. A full KWin/Plasma restart is the reliable fix.
 
-## Install the overview effect by hand
+## Install the gesture overview effect by hand
 
 ```sh
-cmake -S folonium-overview -B /tmp/folonium-overview-build \
+cmake -S folonium-gesture-overview -B /tmp/folonium-gesture-overview-build \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$HOME/.local" \
   -DKDE_INSTALL_QTPLUGINDIR="$HOME/.local/lib/qt6/plugins"
-cmake --build /tmp/folonium-overview-build -j"$(nproc)"
-cmake --install /tmp/folonium-overview-build
+cmake --build /tmp/folonium-gesture-overview-build -j"$(nproc)"
+cmake --install /tmp/folonium-gesture-overview-build
 ```
 
 KWin must see `~/.local/lib/qt6/plugins` in `QT_PLUGIN_PATH` at login;
@@ -281,10 +284,12 @@ unchanged and work normally outside the overview.
 effect and makes sure the InputActions KWin effect is enabled with the
 `kwin_gesturesEnabled` key.
 
-## Overview settings
+## Gesture overview settings
 
-The overview reads its settings from kwinrc under
-`[Effect-foloniumoverview]`. The installed helper writes them and asks KWin to
+The gesture overview reads its settings from kwinrc under
+`[Effect-foloniumgestureoverview]`. The classic scripted overview keeps its own
+settings under `[Effect-foloniumoverview]` and its normal KWin configuration
+dialog. The installed helper writes the gesture keys and asks KWin to
 reconfigure, so no logout is needed for these:
 
 ```sh

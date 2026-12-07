@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 set -eu
 
-GROUP="Effect-foloniumoverview"
+GROUP="Effect-foloniumgestureoverview"
 
 usage() {
     cat <<EOF

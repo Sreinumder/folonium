@@ -62,7 +62,7 @@ constexpr qreal kSmallWindowHold = 1.15;    // resistance when leaving a small w
 constexpr qreal kSmallWindowAcquire = 0.5;  // help entering a small window
 constexpr qreal kState2SmallBias = 1.3;     // extra gravity for small windows in state 2
 constexpr int kAnimationMs = 240;
-constexpr auto kConfigGroup = "Effect-foloniumoverview";
+constexpr auto kConfigGroup = "Effect-foloniumgestureoverview";
 
 QRectF screenRectOf(LogicalOutput *screen)
 {

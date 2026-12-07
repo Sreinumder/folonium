@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(folonium_overview VERSION 0.2 LANGUAGES CXX)
+project(folonium_gesture_overview VERSION 0.4 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,15 +25,15 @@ find_package(epoxy REQUIRED)
 
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
-kcoreaddons_add_plugin(foloniumoverview
+kcoreaddons_add_plugin(foloniumgestureoverview
     SOURCES OverviewEffect.h OverviewEffect.cpp main.cpp
     INSTALL_NAMESPACE "kwin/effects/plugins")
 
-qt_add_resources(foloniumoverview folonium_overview_qml
+qt_add_resources(foloniumgestureoverview folonium_gesture_overview_qml
     PREFIX "/folonium/overview"
     FILES qml/Overview.qml)
 
-target_link_libraries(foloniumoverview PRIVATE
+target_link_libraries(foloniumgestureoverview PRIVATE
     KWin::kwin
     KF6::ConfigCore
     KF6::CoreAddons

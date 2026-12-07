@@ -92,16 +92,21 @@ Uninstalling:
   - Release to focus the selected window and move the pointer onto it. No
     quick-switch mode and no persistent overview state. A single-window session
     has nothing to choose, so the gesture does nothing.
+  - Minimized windows are dimmed and badged in the overview; on the all-desktop
+    level they sit in a compact shelf inside their desktop cell. Selecting one
+    restores it. In the tiling layout a minimized window leaves the tile grid,
+    so the remaining windows expand.
   - Small windows get extra selection gravity, so they are easier to acquire
     and resist being handed over to a larger neighbour.
   - Desktop numbers and window title/icon bands are shown by default and can be
     hidden. Padding around the desktop cells and the gap around each window are
     configurable, including `0`.
     Use `folonium-overview-settings` (`numbers`, `titles`, `padding`, `gap`,
-    `design`, `layout`, `show`). The experimental clock/radial layout is the
-    default; `layout grid` restores the packed grid. The clock layout grows its
-    cells with the available space, so two desktops or windows use nearly half
-    the screen each.
+    `design`, `layout`, `gesture`, `show`). The experimental clock/radial layout
+    is the default; `layout grid` restores the packed grid. `gesture full` keeps
+    all pinch levels and tabs; `gesture single` opens one fixed desktop/monocle
+    level only. The clock layout grows its cells with the available space, so
+    two desktops or windows use nearly half the screen each.
   - The real windows shrink into the overview without a black fade frame, and
     kitty's quick-access panel is hidden while the overview is open.
   - Outside the overview, pinch out to toggle monocle for the window under the
@@ -125,5 +130,7 @@ This repo is a fork; both halves come from other people's work.
 - **[Polonium](https://github.com/zeroxoneafour/polonium)** — the tiling script
   by Vaughan Milliman ([zeroxoneafour](https://github.com/zeroxoneafour)).
   MIT licensed. Everything in `folonium/` builds on it.
-- The gesture overview in `folonium-overview/` is written for Folonium and is
-  not the old Polonium Overview code.
+- The classic overview in `folonium-overview/` is the scripted Folonium desktop
+  grid by mj0x0. The compiled touchpad gesture overview lives in
+  `folonium-gesture-overview/`. They use separate effect ids and can be enabled
+  together.
