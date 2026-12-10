@@ -112,7 +112,8 @@ public:
 private:
     KConfigGroup configGroup() const
     {
-        return KSharedConfig::openConfig()->group(QStringLiteral("Effect-foloniumgestureoverview"));
+        return KSharedConfig::openConfig(QStringLiteral("kwinrc"))
+            ->group(QStringLiteral("Effect-foloniumgestureoverview"));
     }
 
     QCheckBox *m_numbers = nullptr;
