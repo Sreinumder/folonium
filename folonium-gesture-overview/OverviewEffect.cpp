@@ -800,13 +800,11 @@ bool FoloniumOverviewEffect::eligible(EffectWindow *window, bool anyActivity) co
     // selected and restored. isHidden() is true for them, so only apply that
     // filter to windows that are actually visible.
     const bool minimized = window->isMinimized();
-    if (!minimized && window->isHidden()) {
+    const bool fullscreen = window->isFullScreen();
+    if (!minimized && !fullscreen && window->isHidden()) {
         return false;
     }
     if (!anyActivity && !window->isOnCurrentActivity()) {
-        return false;
-    }
-    if (!minimized && window->isFullScreen()) {
         return false;
     }
     if (window->isNotification() || window->isOnScreenDisplay() || window->isSpecialWindow()) {

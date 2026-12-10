@@ -177,6 +177,16 @@ desktop cell, so they do not overlap the expanded active window. Selecting a
 minimized window restores and focuses it. Window title bands also use a large
 app icon that overlaps the top edge of the dark band.
 
+### Fullscreen windows
+
+Making a window fullscreen puts its desktop in the monocle position: only the
+fullscreen window takes part in the visible layout, and the other windows stay
+in engine order without a tile. Leaving fullscreen restores the ordinary
+layout. The saved manual monocle flag is never changed by fullscreen, so if
+the desktop was already monocle it goes back to monocle on exit. In the gesture
+overview a fullscreen window is shown as a normal desktop cell at level 2 or 3
+instead of being invisible.
+
 ## Touchpad gesture
 
 One gesture does everything:
