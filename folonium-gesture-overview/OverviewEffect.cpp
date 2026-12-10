@@ -275,6 +275,7 @@ void FoloniumOverviewEffect::loadSettings()
     const KConfigGroup group(KSharedConfig::openConfig(), QString::fromLatin1(kConfigGroup));
     m_showDesktopNumbers = group.readEntry(QStringLiteral("ShowDesktopNumbers"), true);
     m_showWindowTitles = group.readEntry(QStringLiteral("ShowWindowTitles"), true);
+    m_warpPointer = group.readEntry(QStringLiteral("WarpPointer"), true);
     m_padding = std::clamp(group.readEntry(QStringLiteral("Padding"), 8), 0, 96);
     m_windowGap = std::clamp(group.readEntry(QStringLiteral("WindowGap"), 2), 0, 32);
     const QString layout = group.readEntry(QStringLiteral("Layout"), QStringLiteral("clock"));
@@ -1793,7 +1794,7 @@ void FoloniumOverviewEffect::requestActivateTab(int index)
 
 void FoloniumOverviewEffect::warpToWindow(EffectWindow *window)
 {
-    if (!window || !input() || !input()->pointer()) {
+    if (!m_warpPointer || !window || !input() || !input()->pointer()) {
         return;
     }
     input()->pointer()->warp(rectFor(window).center());

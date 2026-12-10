@@ -13,5 +13,6 @@
         "Version": "0.3",
         "Id": "foloniumgestureoverview"
     },
-    "X-KDE-PluginKeyword": "foloniumgestureoverview"
+    "X-KDE-PluginKeyword": "foloniumgestureoverview",
+    "X-KDE-ConfigModule": "kcm_foloniumgestureoverview"
 }

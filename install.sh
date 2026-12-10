@@ -68,6 +68,8 @@ check_sources() {
         "$REPO/folonium-gesture-overview/OverviewEffect.h" \
         "$REPO/folonium-gesture-overview/OverviewEffect.cpp" \
         "$REPO/folonium-gesture-overview/main.cpp" \
+        "$REPO/folonium-gesture-overview/config/kcm_foloniumgestureoverview.cpp" \
+        "$REPO/folonium-gesture-overview/config/kcm_foloniumgestureoverview.json" \
         "$REPO/folonium-gesture-overview/overview-settings" \
         "$REPO/folonium-gesture-overview/folonium-tabs" \
         "$REPO/folonium-gesture-overview/qml/Overview.qml" \
@@ -405,6 +407,7 @@ uninstall_all() {
     rm -f -- "$BIN_DIR/folonium-overview-settings" "$BIN_DIR/folonium-gesture-settings" "$BIN_DIR/folonium-tabs"
     rm -f -- "$PLUGIN_DIR/kwin/effects/plugins/foloniumoverview.so"
     rm -f -- "$PLUGIN_DIR/kwin/effects/plugins/foloniumgestureoverview.so"
+    rm -f -- "$PLUGIN_DIR/kwin/effects/configs/kcm_foloniumgestureoverview.so"
     rm -f -- "$CONFIG/environment.d/folonium.conf" "$CONFIG/plasma-workspace/env/folonium.sh"
 
     clear_folonium_cache

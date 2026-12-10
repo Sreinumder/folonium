@@ -301,6 +301,7 @@ folonium-overview-settings gap 2         # extra gap around each window, 0..32
 folonium-overview-settings design compact|balanced|spacious|minimal
 folonium-overview-settings layout grid|clock
 folonium-overview-settings gesture full|single
+folonium-overview-settings cursor on|off   # warp pointer to the selected window
 ```
 
 Defaults are numbers on, titles on, padding `8`, window gap `2` and `clock`
@@ -309,7 +310,10 @@ radial/clock arrangement. The clock layout solves the largest non-overlapping
 cell for the item count, so two desktops or windows grow to nearly half the
 screen each instead of leaving a small ring in the middle. `gesture full` keeps
 all pinch levels and tabs; `gesture single` opens one fixed desktop/monocle
-level and ignores level and tab changes. The `design` presets
+level and ignores level and tab changes. `cursor off` keeps the pointer where
+it is instead of moving it to the selected window. The same switches are on the
+effect's own page in System Settings → Desktop Effects → Folonium Gesture
+Overview. The `design` presets
 set padding, gap and numbering in one step. Each window also reserves about 2%
 per side, so the selected-window scale stays inside its own space instead of
 overlapping its neighbours. The selection pointer gives small windows more

@@ -102,11 +102,14 @@ Uninstalling:
     hidden. Padding around the desktop cells and the gap around each window are
     configurable, including `0`.
     Use `folonium-overview-settings` (`numbers`, `titles`, `padding`, `gap`,
-    `design`, `layout`, `gesture`, `show`). The experimental clock/radial layout
+    `design`, `layout`, `gesture`, `cursor`, `show`). The experimental clock/radial layout
     is the default; `layout grid` restores the packed grid. `gesture full` keeps
     all pinch levels and tabs; `gesture single` opens one fixed desktop/monocle
-    level only. The clock layout grows its cells with the available space, so
-    two desktops or windows use nearly half the screen each.
+    level only. `cursor off` keeps the pointer in place instead of warping it to
+    the selected window. The same settings are on the effect's own page in
+    System Settings → Desktop Effects → Folonium Gesture Overview. The clock
+    layout grows its cells with the available space, so two desktops or windows
+    use nearly half the screen each.
   - The real windows shrink into the overview without a black fade frame, and
     kitty's quick-access panel is hidden while the overview is open.
   - Outside the overview, pinch out to toggle monocle for the window under the

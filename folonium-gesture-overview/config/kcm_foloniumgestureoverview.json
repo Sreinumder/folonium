@@ -1,0 +1,20 @@
+{
+    "KPlugin": {
+        "Id": "kcm_foloniumgestureoverview",
+        "Name": "Folonium Gesture Overview",
+        "Description": "Configure the touchpad gesture overview",
+        "Icon": "preferences-system-windows-effect-presentwindows",
+        "License": "MIT",
+        "Authors": [
+            {
+                "Name": "Sreinumder"
+            }
+        ]
+    },
+    "X-KDE-ServiceTypes": [
+        "KCModule"
+    ],
+    "X-KDE-ParentComponents": [
+        "foloniumgestureoverview"
+    ]
+}

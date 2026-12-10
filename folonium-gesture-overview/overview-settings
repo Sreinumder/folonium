@@ -18,6 +18,8 @@ Usage: $(basename "$0") <command> [value]
   gesture <mode>     full | single
                      full = all pinch levels and tabs
                      single = one fixed desktop/monocle level only
+  cursor on|off      move the pointer to the selected window on release
+                     (alias: transpose on|off)
   show               print the current values
 
 Settings live in kwinrc under [$GROUP].
@@ -77,6 +79,9 @@ case "${1:-}" in
             *) echo "gesture must be full or single" >&2; exit 2 ;;
         esac
         ;;
+    cursor|warp|transpose)
+        write WarpPointer "$(bool_value "${2:-}")"
+        ;;
     design)
         case "${2:-}" in
             compact)
@@ -116,6 +121,9 @@ case "${1:-}" in
         printf 'gap:     %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key WindowGap --default 2)"
         printf 'layout:  %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key Layout --default clock)"
         printf 'gesture: %s\n' "$(kreadconfig6 --file kwinrc --group "$GROUP" --key GestureMode --default full)"
+        cursor=$(kreadconfig6 --file kwinrc --group "$GROUP" --key WarpPointer --default true)
+        case "$cursor" in true) cursor=on ;; *) cursor=off ;; esac
+        printf 'cursor:  %s\n' "$cursor"
         exit 0
         ;;
     -h|--help|help)

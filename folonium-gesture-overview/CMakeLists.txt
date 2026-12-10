@@ -17,8 +17,8 @@ include(KDEInstallDirs)
 include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Quick Qml)
-find_package(KF6 REQUIRED COMPONENTS Config CoreAddons)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Quick Qml DBus)
+find_package(KF6 REQUIRED COMPONENTS Config CoreAddons KCMUtils)
 find_package(PlasmaActivities REQUIRED)
 find_package(KWin REQUIRED COMPONENTS kwineffects)
 find_package(epoxy REQUIRED)
@@ -42,3 +42,14 @@ target_link_libraries(foloniumgestureoverview PRIVATE
     Qt6::Quick
     Qt6::Qml
     epoxy::epoxy)
+
+kcoreaddons_add_plugin(kcm_foloniumgestureoverview
+    SOURCES config/kcm_foloniumgestureoverview.cpp
+    INSTALL_NAMESPACE "kwin/effects/configs")
+
+target_link_libraries(kcm_foloniumgestureoverview PRIVATE
+    KF6::KCMUtils
+    KF6::ConfigCore
+    KF6::ConfigGui
+    Qt6::Widgets
+    Qt6::DBus)

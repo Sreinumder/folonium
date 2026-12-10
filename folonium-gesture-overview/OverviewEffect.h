@@ -153,6 +153,7 @@ private:
     int m_levelFloor = 0;
     bool m_showDesktopNumbers = true;
     bool m_showWindowTitles = true;
+    bool m_warpPointer = true;
     int m_padding = 0;
     int m_windowGap = 2;
     QString m_layoutStyle = QStringLiteral("clock");
