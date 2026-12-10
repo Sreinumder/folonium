@@ -600,7 +600,13 @@ FocusScope {
             // A desktop that was still monocle a moment ago (the state poll has
             // not caught up yet) is previewed with the shape it is about to
             // take, so it does not flash one full-size window first.
-            const mono = state.mono === true && shown.length > 0;
+            // A fullscreen window previews the same way: at real geometry it
+            // would cover the whole cell and hide every other window on the
+            // desktop behind it, so show the desktop's tiled shape instead.
+            // The tiling script leaves fullscreen alone; this is purely how
+            // the overview presents such a desktop.
+            const hasFullscreen = shown.some(w => w.fullScreen);
+            const mono = (state.mono === true || hasFullscreen) && shown.length > 0;
             let previewRects = null;
             if (mono) {
                 const rects = root.shapeRects(state.shape || "", shown.length);

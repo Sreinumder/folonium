@@ -179,17 +179,18 @@ app icon that overlaps the top edge of the dark band.
 
 ### Fullscreen windows
 
-Making a window fullscreen puts its desktop in the monocle position: only the
-fullscreen window takes part in the visible layout, and the other windows stay
-in engine order without a tile. Leaving fullscreen restores the ordinary
-layout. The saved manual monocle flag is never changed by fullscreen, so if
-the desktop was already monocle it goes back to monocle on exit. Toggling
-monocle (shortcut, settings popup, or the pinch-out monocle gesture) while a
-window is fullscreen leaves fullscreen instead of flipping the saved flag, so
-the two toggles are the same switch. A window that is already fullscreen when
-the script loads or reloads is adopted into the layout in that parked state,
-not left outside it. In the gesture overview a fullscreen window is shown as
-a normal desktop cell at level 2 or 3 instead of being invisible.
+### Fullscreen windows
+
+The tiling script does not react to fullscreen: a fullscreen window keeps its
+tile slot, the other windows keep their tiles, and leaving fullscreen triggers
+the usual rebuild that re-seeds the tile geometry. Monocle remains its own
+toggle and never touches fullscreen.
+
+Both overviews present a desktop that has a fullscreen window with a tiled
+preview instead of the real geometry, so every window on that desktop stays
+visible: the gesture overview expands the desktop into synthetic slots, and
+the classic overview previews the desktop's saved tiled shape. Minimized
+windows keep their shelf/chips in either overview.
 
 ## Touchpad gesture
 

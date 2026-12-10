@@ -882,6 +882,23 @@ QHash<EffectWindow *, QRectF> FoloniumOverviewEffect::sourceRectsFor(const QList
         return result;
     }
 
+    // A fullscreen window covers its whole desktop cell at real geometry,
+    // hiding every other window on that desktop behind it. Expand the whole
+    // desktop into synthetic slots (like a monocle stack) so all of its
+    // windows stay visible in the overview. The tiling script does not react
+    // to fullscreen at all; this is overview-only presentation.
+    const bool anyFullscreen = std::any_of(windows.begin(), windows.end(),
+                                           [](EffectWindow *window) { return window->isFullScreen(); });
+    if (anyFullscreen && windows.size() >= 2) {
+        QList<EffectWindow *> ordered = windows;
+        stableWindowOrder(ordered);
+        const QVector<QRectF> slotRects = monocleRects(ordered.size(), monocleArea, 12.0);
+        for (int i = 0; i < ordered.size() && i < slotRects.size(); ++i) {
+            result.insert(ordered[i], slotRects[i]);
+        }
+        return result;
+    }
+
     QList<EffectWindow *> monocleGroup = monocleGroupFor(windows, screen);
 
     if (monocleGroup.size() >= 2) {
