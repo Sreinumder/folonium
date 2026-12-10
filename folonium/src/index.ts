@@ -1884,7 +1884,11 @@ var WindowHandler = class {
     if (isScratchpadOwned(this.window)) {
       return false;
     }
-    if (!this.canBeTiled()) {
+    // Fullscreen and minimized are temporary states, not a vote to float: a
+    // window adopted in either state still belongs to the layout, parked by
+    // the engine until the state clears (see visibleWindows). Only a window
+    // that starts out maximized keeps the old floating adoption.
+    if (this.window.maximizeMode !== 0) {
       return false;
     }
     if (config().untileWindowClasses.test(this.window.resourceClass)) {
@@ -1922,7 +1926,7 @@ var WindowHandler = class {
       controller().queueEvent({
         t: "tileWindow",
         window: this.window
-      });
+      }, true);
     }
     if (this.window.fullScreen) {
       controller().queuePostEvent({
@@ -1964,7 +1968,7 @@ var WindowHandler = class {
       controller().queueEvent({
         t: "tileWindow",
         window: this.window
-      });
+      }, true);
     }
   }
   maximizedChanged(state) {
@@ -2606,6 +2610,15 @@ var ShortcutsHandler = class {
     controller().toggleKwinEngine();
   }
   toggleMonocle() {
+    // While a window is fullscreen only it is visible, so the usual
+    // two-window minimum would swallow the toggle before the controller can
+    // leave fullscreen. Bypass the minimum in that case; the controller
+    // exits fullscreen instead of flipping the saved monocle flag.
+    const driver = this.driverFor();
+    if (driver !== void 0 && driver.fullscreenWindow() !== void 0) {
+      this.modifyEngineSetting("monocle", "toggle", void 0, void 0, void 0, void 0);
+      return;
+    }
     this.modifyEngineSetting("monocle", "toggle", void 0, void 0, void 0, 2);
   }
   // Step through the scratchpad stack: put the shown window away, bring the
@@ -3667,6 +3680,17 @@ var Driver = class {
   isMonocle() {
     return this.tilingEngine.engineType === CUSTOM_ENGINE_TYPE && this.tilingEngine.engine?.monocleActive?.() === true;
   }
+  // The KWin window currently fullscreen on this display, if any. While one
+  // is fullscreen the engine keeps only it visible, so a monocle toggle
+  // should leave fullscreen instead of flipping the saved monocle flag.
+  fullscreenWindow() {
+    for (const kwinWindow of this.windowMap.keys()) {
+      if (kwinWindow.fullScreen === true) {
+        return kwinWindow;
+      }
+    }
+    return void 0;
+  }
   // KWin windows in engine order, which is the order the layout uses.
   windowOrder() {
     const windows = this.tilingEngine.engine?.windows;
@@ -4122,9 +4146,10 @@ function isTrackableWindow(window, allowUnresizeable) {
   // A fixed-size window cannot fill a tile. Chromium's screen-share indicator
   // is a normal, non-transient 456x62 window; tiling it squeezed the real
   // window beside it instead of leaving the indicator floating. Fullscreen
-  // windows report resizeable === false too, which is why the scratchpad
-  // (which never tiles anything) accepts them.
-  if (window.resizeable === false && !allowUnresizeable) {
+  // windows also report resizeable === false, but they are exempt: rejecting
+  // them here orphaned every window that was fullscreen at adoption (script
+  // reload, login), leaving it outside every driver map.
+  if (window.resizeable === false && !allowUnresizeable && window.fullScreen !== true) {
     return false;
   }
   // Kitty's Wayland file-drag icon is a real normal toplevel with the same
@@ -5515,7 +5540,10 @@ var Controller = class {
     return true;
   }
   queuePostEvent(ev, forcePush = false) {
-    if (this.processingEvents && !forcePush) return;
+    // Always queued, even mid-batch: post events are how event handlers ask
+    // for window property changes (leaving fullscreen, borders), and the
+    // signals those changes fire arrive while processingEvents is still true.
+    // Dropping them here left e.g. a monocle toggle unable to exit fullscreen.
     this.postEventQueue.push(ev);
     if (this.eventTimer && typeof this.eventTimer.start === "function") this.eventTimer.start();
   }
@@ -6140,6 +6168,22 @@ var Controller = class {
         "- ignoring"
       );
       return [];
+    }
+    // Monocle toggle while a window is fullscreen: leave fullscreen. The
+    // desktop then returns to its saved layout (tiled or monocle), so the
+    // pinch-out monocle gesture and fullscreen toggle are the same switch.
+    // The saved monocle flag is deliberately left alone.
+    if (setting === "monocle" && op === "toggle") {
+      const fullscreenWindow = driver.fullscreenWindow();
+      if (fullscreenWindow !== void 0) {
+        this.queuePostEvent({
+          t: "setWindowProperties",
+          window: fullscreenWindow,
+          fullscreen: false,
+          keepAbove: false
+        });
+        return [display];
+      }
     }
     // A desktop with no window, or with one, has nothing to stack: monocle
     // would look exactly like the tiled layout, so the toggle does nothing.

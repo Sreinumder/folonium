@@ -272,6 +272,9 @@ void FoloniumOverviewEffect::reconfigure(ReconfigureFlags)
 
 void FoloniumOverviewEffect::loadSettings()
 {
+    // The settings page and helper write kwinrc from another process. Reparse
+    // so a reconfigure triggered after such a write never reads stale cache.
+    KSharedConfig::openConfig()->reparseConfiguration();
     const KConfigGroup group(KSharedConfig::openConfig(), QString::fromLatin1(kConfigGroup));
     m_showDesktopNumbers = group.readEntry(QStringLiteral("ShowDesktopNumbers"), true);
     m_showWindowTitles = group.readEntry(QStringLiteral("ShowWindowTitles"), true);

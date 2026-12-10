@@ -183,9 +183,13 @@ Making a window fullscreen puts its desktop in the monocle position: only the
 fullscreen window takes part in the visible layout, and the other windows stay
 in engine order without a tile. Leaving fullscreen restores the ordinary
 layout. The saved manual monocle flag is never changed by fullscreen, so if
-the desktop was already monocle it goes back to monocle on exit. In the gesture
-overview a fullscreen window is shown as a normal desktop cell at level 2 or 3
-instead of being invisible.
+the desktop was already monocle it goes back to monocle on exit. Toggling
+monocle (shortcut, settings popup, or the pinch-out monocle gesture) while a
+window is fullscreen leaves fullscreen instead of flipping the saved flag, so
+the two toggles are the same switch. A window that is already fullscreen when
+the script loads or reloads is adopted into the layout in that parked state,
+not left outside it. In the gesture overview a fullscreen window is shown as
+a normal desktop cell at level 2 or 3 instead of being invisible.
 
 ## Touchpad gesture
 

@@ -8,6 +8,7 @@
 #include <QComboBox>
 #include <QDBusConnection>
 #include <QDBusMessage>
+#include <QDBusPendingCall>
 #include <QFormLayout>
 #include <QSpinBox>
 
@@ -88,12 +89,17 @@ public:
 
         KCModule::save();
 
+        // /KWin reconfigure() only reparses kwinrc; it never calls this
+        // effect's reconfigure(). Ask the Effects handler to reconfigure this
+        // effect specifically so the change applies immediately (the same
+        // call every upstream effect KCM makes on save).
         QDBusMessage message = QDBusMessage::createMethodCall(
             QStringLiteral("org.kde.KWin"),
-            QStringLiteral("/KWin"),
-            QStringLiteral("org.kde.KWin"),
-            QStringLiteral("reconfigure"));
-        QDBusConnection::sessionBus().send(message);
+            QStringLiteral("/Effects"),
+            QStringLiteral("org.kde.kwin.Effects"),
+            QStringLiteral("reconfigureEffect"));
+        message << QStringLiteral("foloniumgestureoverview");
+        QDBusConnection::sessionBus().asyncCall(message);
     }
 
     void defaults() override

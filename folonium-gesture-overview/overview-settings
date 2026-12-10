@@ -136,5 +136,8 @@ case "${1:-}" in
         ;;
 esac
 
-# KWin reconfigures effects from kwinrc; no logout is needed for these keys.
-qdbus org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+# /KWin reconfigure only reparses kwinrc and never calls the effect's
+# reconfigure(); ask the Effects handler to reconfigure this effect so the
+# change applies immediately, no logout needed.
+qdbus org.kde.KWin /Effects org.kde.kwin.Effects.reconfigureEffect \
+    foloniumgestureoverview >/dev/null 2>&1 || true
