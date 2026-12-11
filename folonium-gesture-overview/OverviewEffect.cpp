@@ -1214,14 +1214,13 @@ void FoloniumOverviewEffect::rebuildLayout()
             all.append(currentActivity);
         }
 
+        // Only activities that actually hold windows get a cell. Starting the
+        // gesture from an empty activity must not reserve space for it.
         QList<QString> populated;
         for (const QString &id : all) {
-            if (id == currentActivity || !activityGrouped.value(id).isEmpty()) {
+            if (!activityGrouped.value(id).isEmpty()) {
                 populated.append(id);
             }
-        }
-        if (!currentActivity.isEmpty() && !populated.contains(currentActivity)) {
-            populated.prepend(currentActivity);
         }
 
         const QVector<QRectF> cellRects = layoutRects(populated.size(), screen, m_padding);
@@ -1242,8 +1241,7 @@ void FoloniumOverviewEffect::rebuildLayout()
             const auto perDesktop = activityGrouped.value(activity);
             QList<VirtualDesktop *> activityDesktops;
             for (VirtualDesktop *desktop : desktops) {
-                if (!perDesktop.value(desktop).isEmpty() ||
-                        (activity == currentActivity && desktop == current)) {
+                if (!perDesktop.value(desktop).isEmpty()) {
                     activityDesktops.append(desktop);
                 }
             }
@@ -1294,11 +1292,11 @@ void FoloniumOverviewEffect::rebuildLayout()
         }
     } else if (m_level >= 2) {
         // Empty desktops are not useful in an overview and they steal space
-        // from the ones that have windows. Keep the current desktop for
-        // orientation even when it is empty.
+        // from the ones that have windows -- including the current desktop
+        // when the gesture starts from an empty one.
         QList<VirtualDesktop *> populated;
         for (VirtualDesktop *desktop : desktops) {
-            if (desktop == current || !grouped.value(desktop).isEmpty()) {
+            if (!grouped.value(desktop).isEmpty()) {
                 populated.append(desktop);
             }
         }

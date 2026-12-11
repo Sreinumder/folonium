@@ -203,9 +203,9 @@ One gesture does everything:
    single window jumps straight to level 2 instead.
 2. **Keep pinching in** — level 2: the existing desktops that have windows are
    packed into close cells with their own wallpaper and number. Empty desktops
-   are left out, except the current one when it is empty, which stays for
-   orientation. The real windows themselves shrink into the overview; there is
-   no black fade frame in either direction.
+   are left out entirely, including the current one when the gesture starts
+   from an empty desktop. The real windows themselves shrink into the overview;
+   there is no black fade frame in either direction.
 3. **Pinch in further** — level 3: Plasma activities are packed into cells and
    the whole activity grid is pulled further away. Each activity cell shows all
    of that activity's populated desktops as nested sub-cells, so level 3 really
