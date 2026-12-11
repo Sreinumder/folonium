@@ -939,6 +939,33 @@ QVector<QRectF> FoloniumOverviewEffect::layoutRects(int count, const QRectF &are
         }
 
         const qreal margin = std::max(0.0, gap);
+
+        if (count == 4) {
+            // Four items in a 2x2 quadrant grid: much more compact than the
+            // cardinal-point ring, which leaves the corners empty. Largest
+            // screen-aspect cells that fit side by side, row-major order.
+            const qreal between = std::max(margin, 8.0);
+            qreal cellW = std::max(1.0, (area.width() - 2.0 * margin - between) / 2.0);
+            qreal cellH = cellW * area.height() / area.width();
+            const qreal maxCellH = std::max(1.0, (area.height() - 2.0 * margin - between) / 2.0);
+            if (cellH > maxCellH) {
+                cellH = maxCellH;
+                cellW = cellH * area.width() / area.height();
+            }
+            const qreal totalW = 2.0 * cellW + between;
+            const qreal totalH = 2.0 * cellH + between;
+            const qreal startX = area.x() + (area.width() - totalW) / 2.0;
+            const qreal startY = area.y() + (area.height() - totalH) / 2.0;
+            for (int i = 0; i < 4; ++i) {
+                const int column = i % 2;
+                const int row = i / 2;
+                rects.append(QRectF(startX + column * (cellW + between),
+                                    startY + row * (cellH + between),
+                                    cellW, cellH));
+            }
+            return rects;
+        }
+
         qreal cosMax = 0.0;
         qreal sinMax = 0.0;
         for (int i = 0; i < count; ++i) {
@@ -1308,16 +1335,26 @@ void FoloniumOverviewEffect::rebuildLayout()
             VirtualDesktop *desktop;
             QList<EffectWindow *> windows;
             bool monocleWindow;
+            bool fitWindow = false;
         };
         QList<DesktopItem> items;
         for (VirtualDesktop *desktop : populated) {
             const QList<EffectWindow *> windows = grouped.value(desktop);
             QList<EffectWindow *> monocle = monocleGroupFor(windows, screen);
-            const bool promoted = monocle.size() >= 2 && monocle.size() == windows.size();
+            // Any monocle stack promotes the whole desktop: every window gets
+            // its own cell, including windows outside the stack itself (a
+            // fixed-size mirror like scrcpy), which would otherwise hide
+            // behind the stacked full-screen windows in one shared cell.
+            const bool promoted = monocle.size() >= 2;
             if (promoted) {
                 stableWindowOrder(monocle);
                 for (EffectWindow *window : monocle) {
                     items.append(DesktopItem{desktop, QList<EffectWindow *>{window}, true});
+                }
+                for (EffectWindow *window : windows) {
+                    if (!monocle.contains(window)) {
+                        items.append(DesktopItem{desktop, QList<EffectWindow *>{window}, false, true});
+                    }
                 }
             } else {
                 items.append(DesktopItem{desktop, windows, false});
@@ -1336,6 +1373,25 @@ void FoloniumOverviewEffect::rebuildLayout()
 
             if (item.monocleWindow) {
                 mapWindowInto(item.windows.first(), cell);
+                continue;
+            }
+
+            if (item.fitWindow) {
+                // A promoted window outside the stack keeps its own aspect
+                // (e.g. a portrait scrcpy mirror) fitted inside its cell.
+                EffectWindow *window = item.windows.first();
+                const QRectF src = rectFor(window);
+                if (src.width() > 0 && src.height() > 0) {
+                    qreal w = cell.width();
+                    qreal h = w * src.height() / src.width();
+                    if (h > cell.height()) {
+                        h = cell.height();
+                        w = h * src.width() / src.height();
+                    }
+                    mapWindowInto(window, QRectF(cell.x() + (cell.width() - w) / 2.0,
+                                                 cell.y() + (cell.height() - h) / 2.0,
+                                                 w, h));
+                }
                 continue;
             }
 

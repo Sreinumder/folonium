@@ -158,11 +158,12 @@ assigned in a stable window-id order, so changing focus never reshuffles the
 overview. Outside the overview, a three-finger pinch out toggles monocle for the
 window under the cursor.
 
-When the whole desktop is one monocle stack, the all-desktop radial level gives
-each stacked window its own desktop-sized cell instead of packing them into one
-cell. That makes the stack read as separate desktops, and opening such a desktop
-skips the single-desktop level 1. Floating windows are left out of this
-promotion, so a mixed desktop keeps its normal cell.
+When a desktop holds a monocle stack, the all-desktop radial level gives every
+window on that desktop its own desktop-sized cell instead of packing them into
+one shared cell. That makes the stack read as separate desktops, and opening
+such a desktop skips the single-desktop level 1. Windows outside the stack
+(a fixed-size scrcpy mirror, for example) get a cell of their own too, fitted
+at their own aspect ratio, instead of hiding behind the stacked windows.
 
 ## Minimized windows
 
@@ -323,7 +324,8 @@ Defaults are numbers on, titles on, padding `8`, window gap `2` and `clock`
 layout. Use `layout grid` for the packed grid and `layout clock` for the
 radial/clock arrangement. The clock layout solves the largest non-overlapping
 cell for the item count, so two desktops or windows grow to nearly half the
-screen each instead of leaving a small ring in the middle. `gesture full` keeps
+screen each instead of leaving a small ring in the middle; exactly four items
+use a 2x2 quadrant grid for a more compact fill. `gesture full` keeps
 all pinch levels and tabs; `gesture single` opens one fixed desktop/monocle
 level and ignores level and tab changes. `cursor off` keeps the pointer where
 it is instead of moving it to the selected window. The same switches are on the
