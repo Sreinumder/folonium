@@ -81,9 +81,20 @@ Item {
     }
     ShortcutHandler {
         id: toggleMonocleObj;
-
+        
         name: "FoloniumToggleMonocle";
         text: "Folonium: Toggle Monocle Layout";
+        sequence: "";
+    }
+
+    function toggleGhostWindow() {
+        return toggleGhostWindowObj;
+    }
+    ShortcutHandler {
+        id: toggleGhostWindowObj;
+
+        name: "FoloniumToggleGhostWindow";
+        text: "Folonium: Toggle Ghost (Fade Under Cursor) for Active Window";
         sequence: "";
     }
     function toggleActiveTiling() {

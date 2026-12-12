@@ -59,6 +59,14 @@ Uninstalling:
     - cycle the order of windows
     - toggle monocle layout
     - toggle floating for active window
+    - picture-in-picture windows (KWin xx-pip, plus Firefox-style toplevels
+      titled "Picture-in-Picture") float by default on all desktops, kept
+      above the tiles, instead of taking a tile
+    - ghost mode: a window (PiP by default, any window via the
+      `FoloniumToggleGhostWindow` shortcut) stays on top but fades to a
+      configurable opacity while the cursor is over it, so the window below
+      stays readable. KWin hit-tests the topmost window, so clicks still
+      land on the ghost itself — there is no script click-through
     - toggle tiling entirely
     - Define different sets of config like above.
   - Monocle stacks every window on the desktop as a full-screen window, like
@@ -98,6 +106,9 @@ Uninstalling:
     so the remaining windows expand.
   - Small windows get extra selection gravity, so they are easier to acquire
     and resist being handed over to a larger neighbour.
+  - Windows that are on every desktop (PiP windows included) sit in a
+    labelled centre cell at the all-desktop level instead of belonging to one
+    desktop's cell (`sharedcenter off` restores the old grouping).
   - Desktop numbers and window title/icon bands are shown by default and can be
     hidden. Padding around the desktop cells and the gap around each window are
     configurable, including `0`.

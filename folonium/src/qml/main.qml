@@ -16,6 +16,10 @@ Item {
         id: mffTimer;
     }
 
+    Timer {
+        id: ghostTimer;
+    }
+
     // The overview effect cannot call into the script, so it leaves one
     // command in the saver; this polls that slot.
     Timer {
@@ -40,6 +44,7 @@ Item {
             "root": root,
             "eventTimer": eventTimer,
             "mffTimer": mffTimer,
+            "ghostTimer": ghostTimer,
             "requestTimer": requestTimer,
             "shortcuts": shortcutsLoader,
             "settings": settingsLoader,

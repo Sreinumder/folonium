@@ -278,6 +278,7 @@ void FoloniumOverviewEffect::loadSettings()
     const KConfigGroup group(KSharedConfig::openConfig(), QString::fromLatin1(kConfigGroup));
     m_showDesktopNumbers = group.readEntry(QStringLiteral("ShowDesktopNumbers"), true);
     m_showWindowTitles = group.readEntry(QStringLiteral("ShowWindowTitles"), true);
+    m_sharedCenter = group.readEntry(QStringLiteral("SharedCenter"), true);
     m_warpPointer = group.readEntry(QStringLiteral("WarpPointer"), true);
     m_padding = std::clamp(group.readEntry(QStringLiteral("Padding"), 8), 0, 96);
     m_windowGap = std::clamp(group.readEntry(QStringLiteral("WindowGap"), 2), 0, 32);
@@ -496,6 +497,7 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
         m_layout.clear();
         m_fromLayout.clear();
         m_desktopCells.clear();
+        m_sharedCellRect = QRectF();
         m_rects.clear();
         Q_EMIT layoutChanged();
         return;
@@ -526,6 +528,7 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
         m_activityCells.clear();
         m_activityList.clear();
         m_activityDesktopList.clear();
+        m_sharedCellRect = QRectF();
         m_rects.clear();
         Q_EMIT layoutChanged();
         return;
@@ -785,6 +788,7 @@ void FoloniumOverviewEffect::animationFinished()
         m_layout.clear();
         m_fromLayout.clear();
         m_desktopCells.clear();
+        m_sharedCellRect = QRectF();
         m_rects.clear();
         m_selectedId.clear();
         m_pointer = QPointF();
@@ -915,6 +919,46 @@ QHash<EffectWindow *, QRectF> FoloniumOverviewEffect::sourceRectsFor(const QList
         }
     }
     return result;
+}
+
+// The centre cell holds the windows that are on every desktop (at the
+// activity level: on every activity too). They belong to no single cell, so
+// at level 2 and up they sit in the middle of the ring/grid instead of being
+// duplicated into each desktop cell or hidden in the current desktop's cell.
+QRectF FoloniumOverviewEffect::sharedCellRect(const QRectF &screen, int count) const
+{
+    if (count <= 0 || !screen.isValid()) {
+        return QRectF();
+    }
+    const qreal w = screen.width() * 0.36;
+    const qreal h = screen.height() * 0.36;
+    return QRectF(screen.center().x() - w / 2.0, screen.center().y() - h / 2.0, w, h);
+}
+
+// Shrink any desktop/activity cell that would run under the centre cell,
+// keeping each cell's centre fixed, so the shared windows get clear space
+// without displacing the ring.
+void FoloniumOverviewEffect::shrinkCellsAroundShared(QVector<QRectF> &cells, const QRectF &shared) const
+{
+    if (!shared.isValid()) {
+        return;
+    }
+    const qreal pad = std::max<qreal>(m_padding, 4) + 4.0;
+    const QRectF keepOut = shared.adjusted(-pad, -pad, pad, pad);
+    for (QRectF &cell : cells) {
+        const QRectF original = cell;
+        qreal scale = 1.0;
+        while (scale > 0.35) {
+            const qreal w = original.width() * scale;
+            const qreal h = original.height() * scale;
+            cell = QRectF(original.center().x() - w / 2.0,
+                          original.center().y() - h / 2.0, w, h);
+            if (!cell.intersects(keepOut)) {
+                break;
+            }
+            scale -= 0.05;
+        }
+    }
 }
 
 QVector<QRectF> FoloniumOverviewEffect::layoutRects(int count, const QRectF &area, qreal gap) const
@@ -1115,6 +1159,7 @@ void FoloniumOverviewEffect::rebuildLayout()
         m_layout.clear();
         m_fromLayout.clear();
         m_desktopCells.clear();
+        m_sharedCellRect = QRectF();
         m_rects.clear();
         Q_EMIT layoutChanged();
         return;
@@ -1126,8 +1171,19 @@ void FoloniumOverviewEffect::rebuildLayout()
     const bool allActivities = m_level >= 3;
     QHash<VirtualDesktop *, QList<EffectWindow *>> grouped;
     QHash<QString, QHash<VirtualDesktop *, QList<EffectWindow *>>> activityGrouped;
+    QList<EffectWindow *> sharedWindows;
     for (EffectWindow *window : effects->stackingOrder()) {
         if (!eligible(window, allActivities)) {
+            continue;
+        }
+        // Windows on every desktop belong to no single cell. At level 2 and
+        // up they go to the centre cell (mapped after the desktop/activity
+        // cells below); at the activity level only windows that are also on
+        // every activity qualify, the rest still belong to their activity.
+        const bool shared = m_level >= 2 && m_sharedCenter && window->isOnAllDesktops()
+            && (!allActivities || window->activities().isEmpty());
+        if (shared) {
+            sharedWindows.append(window);
             continue;
         }
         if (allActivities) {
@@ -1250,7 +1306,10 @@ void FoloniumOverviewEffect::rebuildLayout()
             }
         }
 
-        const QVector<QRectF> cellRects = layoutRects(populated.size(), screen, m_padding);
+        QVector<QRectF> cellRects = layoutRects(populated.size(), screen, m_padding);
+        if (!sharedWindows.isEmpty() && populated.size() != 1) {
+            shrinkCellsAroundShared(cellRects, sharedCellRect(screen, sharedWindows.size()));
+        }
 
         for (int i = 0; i < populated.size(); ++i) {
             const QString &activity = populated[i];
@@ -1361,7 +1420,13 @@ void FoloniumOverviewEffect::rebuildLayout()
             }
         }
 
-        const QVector<QRectF> cellRects = layoutRects(items.size(), screen, m_padding);
+        QVector<QRectF> cellRects = layoutRects(items.size(), screen, m_padding);
+        if (!sharedWindows.isEmpty() && items.size() != 1) {
+            // With a single desktop cell there is nowhere to shrink away to:
+            // the cell keeps its full size and the shared windows overlay its
+            // centre. With several cells, shrink the ones under the centre.
+            shrinkCellsAroundShared(cellRects, sharedCellRect(screen, sharedWindows.size()));
+        }
 
         for (int i = 0; i < items.size(); ++i) {
             const DesktopItem &item = items[i];
@@ -1434,6 +1499,38 @@ void FoloniumOverviewEffect::rebuildLayout()
                     const QString id = windows[i]->internalId().toString();
                     layout.insert(id, QVariantList{inset.x(), inset.y(), inset.width(), inset.height()});
                     rects.insert(id, inset);
+                }
+            }
+        }
+    }
+
+    // Windows on every desktop get the centre cell, mapped after the
+    // desktop/activity cells so nothing else covers them. Each keeps its own
+    // aspect, fitted inside its slot like a promoted monocle window.
+    m_sharedCellRect = QRectF();
+    if (!sharedWindows.isEmpty()) {
+        const QRectF box = sharedCellRect(screen, sharedWindows.size());
+        if (box.isValid()) {
+            m_sharedCellRect = box;
+            QList<EffectWindow *> ordered = sharedWindows;
+            stableWindowOrder(ordered);
+            const QVector<QRectF> slotRects = monocleRects(ordered.size(), box, 12.0);
+            for (int i = 0; i < ordered.size() && i < slotRects.size(); ++i) {
+                EffectWindow *window = ordered[i];
+                const QRectF slot = slotRects[i];
+                const QRectF src = rectFor(window);
+                if (src.width() > 0 && src.height() > 0) {
+                    qreal w = slot.width();
+                    qreal h = w * src.height() / src.width();
+                    if (h > slot.height()) {
+                        h = slot.height();
+                        w = h * src.width() / src.height();
+                    }
+                    mapWindowInto(window, QRectF(slot.x() + (slot.width() - w) / 2.0,
+                                                 slot.y() + (slot.height() - h) / 2.0,
+                                                 w, h));
+                } else {
+                    mapWindowInto(window, slot);
                 }
             }
         }

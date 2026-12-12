@@ -728,7 +728,84 @@
            </item>
           </widget>
          </item>
-         <item row="15" column="0" colspan="3">
+         <item row="15" column="0">
+          <widget class="QLabel" name="pictureInPictureFloatingLabel">
+           <property name="text">
+            <string>Picture-in-Picture Windows Float</string>
+           </property>
+          </widget>
+         </item>
+         <item row="15" column="2">
+          <widget class="QCheckBox" name="kcfg_PictureInPictureFloating">
+           <property name="toolTip">
+            <string>Windows KWin reports as picture-in-picture (xx-pip surfaces, plus toplevels titled &quot;Picture-in-Picture&quot;) start out floating instead of taking a tile. The tiling toggle can still tile one afterwards.</string>
+           </property>
+           <property name="checked">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="16" column="0">
+          <widget class="QLabel" name="pictureInPictureAllDesktopsLabel">
+           <property name="text">
+            <string>Picture-in-Picture on All Desktops</string>
+           </property>
+          </widget>
+         </item>
+         <item row="16" column="2">
+          <widget class="QCheckBox" name="kcfg_PictureInPictureAllDesktops">
+           <property name="toolTip">
+            <string>Put picture-in-picture windows on every desktop when they appear. KWin's own PiP windows already are; this also sticks browser PiP toplevels that are not.</string>
+           </property>
+           <property name="checked">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="17" column="0">
+          <widget class="QLabel" name="pictureInPictureGhostLabel">
+           <property name="text">
+            <string>Picture-in-Picture Fades Under Cursor</string>
+           </property>
+          </widget>
+         </item>
+         <item row="17" column="2">
+          <widget class="QCheckBox" name="kcfg_PictureInPictureGhost">
+           <property name="toolTip">
+            <string>Fade a picture-in-picture window while the cursor is over it, so the window below stays readable. Any window can get the same treatment with the FoloniumToggleGhostWindow shortcut.</string>
+           </property>
+           <property name="checked">
+            <bool>true</bool>
+           </property>
+          </widget>
+         </item>
+         <item row="18" column="0">
+          <widget class="QLabel" name="ghostOpacityLabel">
+           <property name="text">
+            <string>Ghost Opacity (%)</string>
+           </property>
+          </widget>
+         </item>
+         <item row="18" column="2">
+          <widget class="QSpinBox" name="kcfg_GhostOpacityPercent">
+           <property name="minimum">
+            <number>0</number>
+           </property>
+           <property name="maximum">
+            <number>95</number>
+           </property>
+           <property name="singleStep">
+            <number>5</number>
+           </property>
+           <property name="value">
+            <number>15</number>
+           </property>
+           <property name="toolTip">
+            <string>Opacity of a ghost window while the cursor is over it (0 = fully transparent, 95 = nearly opaque). Clicks still land on the ghost window itself; KWin has no script click-through.</string>
+           </property>
+          </widget>
+         </item>
+         <item row="19" column="0" colspan="3">
           <spacer name="windowsVerticalSpacer">
            <property name="orientation">
             <enum>Qt::Orientation::Vertical</enum>

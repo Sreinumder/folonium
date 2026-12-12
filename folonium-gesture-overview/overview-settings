@@ -20,6 +20,7 @@ Usage: $(basename "$0") <command> [value]
                      single = one fixed desktop/monocle level only
   cursor on|off      move the pointer to the selected window on release
                      (alias: transpose on|off)
+  sharedcenter on|off all-desktop windows in the centre cell (default on)
   show               print the current values
 
 Settings live in kwinrc under [$GROUP].
@@ -82,6 +83,9 @@ case "${1:-}" in
     cursor|warp|transpose)
         write WarpPointer "$(bool_value "${2:-}")"
         ;;
+    sharedcenter)
+        write SharedCenter "$(bool_value "${2:-}")"
+        ;;
     design)
         case "${2:-}" in
             compact)
@@ -124,6 +128,9 @@ case "${1:-}" in
         cursor=$(kreadconfig6 --file kwinrc --group "$GROUP" --key WarpPointer --default true)
         case "$cursor" in true) cursor=on ;; *) cursor=off ;; esac
         printf 'cursor:  %s\n' "$cursor"
+        shared=$(kreadconfig6 --file kwinrc --group "$GROUP" --key SharedCenter --default true)
+        case "$shared" in true) shared=on ;; *) shared=off ;; esac
+        printf 'sharedcenter: %s\n' "$shared"
         exit 0
         ;;
     -h|--help|help)

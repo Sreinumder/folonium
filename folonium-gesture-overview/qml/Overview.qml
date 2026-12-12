@@ -254,6 +254,51 @@ Item {
         }
     }
 
+    // Centre cell for windows that are on every desktop. They belong to no
+    // single desktop cell, so at level 2 and up they sit in the middle of the
+    // ring; the C++ layout puts their thumbnails into this rect.
+    Item {
+        id: sharedCellBackdrop
+
+        readonly property var cell: effect.sharedCell
+        readonly property bool present: cell !== undefined && cell.length >= 4
+
+        visible: present && root.level >= 2 && !root.tabMode
+        opacity: root.level >= 2 ? root.p : 0
+        x: present ? root.cx + (cell[0] - root.screenX - root.cx) * root.zoom : 0
+        y: present ? root.cy + (cell[1] - root.screenY - root.cy) * root.zoom : 0
+        width: present ? cell[2] * root.zoom : 0
+        height: present ? cell[3] * root.zoom : 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: 240
+                easing.type: Easing.BezierSpline
+                easing.bezierCurve: root.layoutCurve
+            }
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Math.min(10, Math.min(parent.width, parent.height) * 0.06)
+            color: Qt.rgba(0, 0, 0, 0.45)
+            border.width: 1
+            border.color: Qt.rgba(1, 1, 1, 0.18)
+        }
+
+        Text {
+            visible: parent.width >= 120 && parent.height >= 40
+            x: 10
+            y: 8
+            text: qsTr("All desktops")
+            color: "white"
+            font.pixelSize: 13
+            font.weight: Font.DemiBold
+            style: Text.Outline
+            styleColor: Qt.rgba(0, 0, 0, 0.6)
+        }
+    }
+
     // Windows. At level 1 only the current desktop is in the model; at level 2
     // every desktop is, and the C++ layout maps each window into its cell.
     Repeater {

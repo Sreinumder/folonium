@@ -37,6 +37,7 @@ class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
     Q_PROPERTY(QVariantMap activityCells READ activityCells NOTIFY layoutChanged)
     Q_PROPERTY(QVariantList activityList READ activityList NOTIFY layoutChanged)
     Q_PROPERTY(QVariantList activityDesktopList READ activityDesktopList NOTIFY layoutChanged)
+    Q_PROPERTY(QVariantList sharedCell READ sharedCell NOTIFY layoutChanged)
     Q_PROPERTY(QString selectedId READ selectedId NOTIFY selectedChanged)
     Q_PROPERTY(bool tabMode READ tabMode NOTIFY tabsChanged)
     Q_PROPERTY(QVariantList tabs READ tabs NOTIFY tabsChanged)
@@ -75,6 +76,14 @@ public:
     QVariantMap activityCells() const { return m_activityCells; }
     QVariantList activityList() const { return m_activityList; }
     QVariantList activityDesktopList() const { return m_activityDesktopList; }
+    QVariantList sharedCell() const
+    {
+        if (!m_sharedCellRect.isValid()) {
+            return QVariantList();
+        }
+        return QVariantList{m_sharedCellRect.x(), m_sharedCellRect.y(),
+                            m_sharedCellRect.width(), m_sharedCellRect.height()};
+    }
     QString selectedId() const { return m_selectedId; }
     bool tabMode() const { return m_tabMode; }
     QVariantList tabs() const { return m_tabs; }
@@ -113,6 +122,8 @@ private:
                                                  const QRectF &monocleArea) const;
     QList<EffectWindow *> monocleGroupFor(const QList<EffectWindow *> &windows,
                                           const QRectF &screen) const;
+    QRectF sharedCellRect(const QRectF &screen, int count) const;
+    void shrinkCellsAroundShared(QVector<QRectF> &cells, const QRectF &shared) const;
     QVector<QRectF> layoutRects(int count, const QRectF &area, qreal gap) const;
     QVector<QRectF> layoutTabRects(int count, const QRectF &area, qreal gap) const;
     void closeOverview(bool commit);
@@ -153,6 +164,8 @@ private:
     int m_levelFloor = 0;
     bool m_showDesktopNumbers = true;
     bool m_showWindowTitles = true;
+    bool m_sharedCenter = true;
+    QRectF m_sharedCellRect;
     bool m_warpPointer = true;
     int m_padding = 0;
     int m_windowGap = 2;

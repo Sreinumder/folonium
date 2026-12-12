@@ -1737,6 +1737,14 @@ var Config = class {
     this.dragWindowSizePercent = rc("DragWindowSizePercent", 100);
     // 0 leaves placement to KWin; 1..9 are the cells of a 3x3 output grid.
     this.floatingSpawnPoint = rc("FloatingSpawnPoint", 0);
+    // Picture-in-picture windows (KWin xx-pip surfaces, plus regular toplevels
+    // titled "Picture-in-Picture" from Firefox-style browsers) start out
+    // floating on all desktops instead of taking a tile, and can fade out
+    // while the cursor is over them (ghost mode, see GhostHandler).
+    this.pictureInPictureFloating = rc("PictureInPictureFloating", true);
+    this.pictureInPictureAllDesktops = rc("PictureInPictureAllDesktops", true);
+    this.pictureInPictureGhost = rc("PictureInPictureGhost", true);
+    this.ghostOpacity = Math.min(95, Math.max(0, Number(rc("GhostOpacityPercent", 15)) || 0)) / 100;
     // Scratchpad windows are centered at this percentage of the work area.
     this.scratchpadWidth = Math.min(100, Math.max(20, Number(rc("ScratchpadWidth", 60)) || 60));
     this.scratchpadHeight = Math.min(100, Math.max(20, Number(rc("ScratchpadHeight", 60)) || 60));
@@ -1878,6 +1886,12 @@ var WindowHandler = class {
       return false;
     }
     if (config().untileWindowCaptions.test(this.window.caption)) {
+      return false;
+    }
+    if (
+      config().pictureInPictureFloating &&
+      isPictureInPictureWindow(this.window)
+    ) {
       return false;
     }
     return true;
@@ -2430,6 +2444,168 @@ var MouseFollowsFocusHandler = class {
     qmlItem(this.dbus)?.moveMouseToFocus().call();
   }
 };
+// Ghost windows stay on top but fade out while the cursor is over them, so
+// the window underneath stays readable and reachable by eye. KWin always
+// hit-tests the topmost window, so clicks still land on the ghost itself:
+// true click-through is not available to scripts (the input region belongs
+// to the client). What ghosting gives is the see-through half of the idea,
+// for picture-in-picture windows and for any window the user toggles.
+var ghostTickMs = 50;
+var GhostHandler = class {
+  constructor(workspace, timer) {
+    this.workspace = workspace;
+    this.timer = timer;
+    this.windows = new Map();
+    if (timer !== null && timer !== void 0) {
+      this.timer.interval = ghostTickMs;
+      this.timer.repeat = true;
+      this.timer.triggered.connect(this.tick.bind(this));
+    }
+  }
+  isGhost(window) {
+    return window !== null && window !== void 0 && this.windows.has(window);
+  }
+  setGhost(window, on) {
+    if (window === null || window === void 0) {
+      return;
+    }
+    if (on) {
+      if (this.windows.has(window)) {
+        return;
+      }
+      let wasAbove = false;
+      try {
+        wasAbove = window.keepAbove === true;
+        window.keepAbove = true;
+      } catch (e) {
+        console().debug("could not raise ghost window", e);
+      }
+      this.windows.set(window, {
+        baseOpacity: this.opacityOf(window),
+        faded: false,
+        restoring: false,
+        wasAbove,
+        raisedByGhost: !wasAbove
+      });
+      this.timer?.start();
+      return;
+    }
+    const entry = this.windows.get(window);
+    if (entry === void 0) {
+      return;
+    }
+    this.windows.delete(window);
+    try {
+      window.opacity = entry.baseOpacity;
+    } catch (e) {
+      console().debug("could not restore ghost window opacity", e);
+    }
+    if (entry.raisedByGhost) {
+      try {
+        window.keepAbove = entry.wasAbove;
+      } catch (e) {
+        console().debug("could not restore ghost window stacking", e);
+      }
+    }
+    if (this.windows.size === 0) {
+      this.timer?.stop();
+    }
+  }
+  toggle(window) {
+    this.setGhost(window, !this.isGhost(window));
+  }
+  // The window is going away; stop watching it without touching it.
+  forget(window) {
+    if (window !== null && window !== void 0 && this.windows.delete(window) && this.windows.size === 0) {
+      this.timer?.stop();
+    }
+  }
+  opacityOf(window) {
+    try {
+      const opacity = window.opacity;
+      return typeof opacity === "number" && opacity >= 0 && opacity <= 1 ? opacity : 1;
+    } catch (e) {
+      return 1;
+    }
+  }
+  onCurrentDesktop(window) {
+    try {
+      return window.onAllDesktops || window.desktops.includes(this.workspace.currentDesktop);
+    } catch (e) {
+      return false;
+    }
+  }
+  overviewOpen() {
+    const ids = ["foloniumoverview", "foloniumgestureoverview", ...config().mouseFollowsFocusIgnoreEffects];
+    return ids.some((id) => {
+      try {
+        return this.workspace.isEffectActive(id);
+      } catch (e) {
+        return false;
+      }
+    });
+  }
+  tick() {
+    if (this.windows.size === 0) {
+      this.timer?.stop();
+      return;
+    }
+    const ghostOpacity = config().ghostOpacity;
+    const cursor = this.workspace.cursorPos;
+    const overview = this.overviewOpen();
+    for (const [window, entry] of this.windows) {
+      let inside = false;
+      if (!overview) {
+        try {
+          if (!window.minimized && !window.hidden && this.onCurrentDesktop(window)) {
+            const r = window.frameGeometry;
+            inside = cursor.x >= r.x && cursor.x < r.x + r.width && cursor.y >= r.y && cursor.y < r.y + r.height;
+          }
+        } catch (e) {
+          continue;
+        }
+      }
+      const current = this.opacityOf(window);
+      let target;
+      if (inside) {
+        if (!entry.faded && !entry.restoring) {
+          entry.baseOpacity = current;
+        }
+        entry.faded = true;
+        entry.restoring = false;
+        target = ghostOpacity;
+      } else if (entry.faded || entry.restoring) {
+        // Heading back to the pre-fade opacity. Keep the captured base
+        // until we arrive; overwriting it with a mid-fade value would
+        // strand the window half-transparent.
+        entry.faded = false;
+        entry.restoring = true;
+        target = entry.baseOpacity;
+      } else {
+        // Not faded: follow whatever opacity the window legitimately has
+        // (window rules, activation) so the next fade restores that.
+        entry.baseOpacity = current;
+        continue;
+      }
+      if (Math.abs(current - target) < 0.01) {
+        if (current !== target) {
+          try {
+            window.opacity = target;
+          } catch (e) {
+          }
+        }
+        entry.restoring = false;
+        continue;
+      }
+      const step = Math.max(-0.25, Math.min(0.25, target - current));
+      try {
+        window.opacity = current + step;
+      } catch (e) {
+        console().debug("could not fade ghost window", e);
+      }
+    }
+  }
+};
 // Layer-shell surfaces report a Normal window type, so specialWindow misses
 // them.
 function isMouseTargetable(window) {
@@ -2531,6 +2707,11 @@ var ShortcutsHandler = class {
     this.shortcuts.toggleMonocle().activated.connect(
       this.toggleMonocle.bind(this)
     );
+    if (typeof this.shortcuts.toggleGhostWindow === "function") {
+      this.shortcuts.toggleGhostWindow().activated.connect(
+        this.toggleGhostWindow.bind(this)
+      );
+    }
     this.shortcuts.cycleScratchpad().activated.connect(
       this.cycleScratchpad.bind(this)
     );
@@ -2660,6 +2841,23 @@ var ShortcutsHandler = class {
   }
   cycleVerticalRatio(backwards) {
     this.cycleRatio(2 /* Vertical */, backwards);
+  }
+  // Ghost mode works for any window, tracked or not: enabling it floats a
+  // tiled window first so it really sits over the others, then keeps it above
+  // everything while it fades under the cursor.
+  toggleGhostWindow() {
+    const window = this.workspace.activeWindow;
+    if (window == null) return;
+    const ghost = controller().ghostHandler;
+    if (ghost == null) return;
+    if (ghost.isGhost(window)) {
+      ghost.setGhost(window, false);
+      return;
+    }
+    if (controller().isWindowTiled(window)) {
+      controller().floatWindow(window);
+    }
+    ghost.setGhost(window, true);
   }
   toggleActiveTiling() {
     const window = this.workspace.activeWindow;
@@ -4080,6 +4278,30 @@ function kwinClassOf(window) {
   const rc = window.resourceClass;
   return rc == null || rc === "" ? "window" : rc;
 }
+// Picture-in-picture windows, as far as a script can see them. KWin has no
+// script property for this; its Wayland xx-pip windows (Chromium/Helium)
+// report a Normal type but sit in the PopupLayer, never want input, and are
+// put on all desktops/activities by KWin itself. Firefox-style browsers use
+// a regular toplevel titled exactly "Picture-in-Picture" instead. Layer 6 is
+// PopupLayer in KWin's Layer enum (Desktop 0, Below 1, Normal 2, Above 3,
+// Notification 4, Active 5, Popup 6).
+function isPictureInPictureWindow(window) {
+  if (window === null || window === void 0) {
+    return false;
+  }
+  try {
+    if (window.normalWindow && window.wantsInput === false && window.layer === 6) {
+      return true;
+    }
+    const caption = window.captionNormal ?? window.caption ?? "";
+    if (typeof caption === "string" && caption.trim() === "Picture-in-Picture") {
+      return true;
+    }
+  } catch (e) {
+    return false;
+  }
+  return false;
+}
 // Windows that Folonium must not track at all. In particular, context menus
 // and other popups used to be registered as floating windows even though they
 // can never be tiled, and every rebuild that followed could disturb the real
@@ -4217,6 +4439,7 @@ var Controller = class {
     this.previousDisplays = /* @__PURE__ */ new Map();
     this.dbusHandler = null;
     this.mffHandler = null;
+    this.ghostHandler = null;
     this.workspace = qmlApi.workspace;
     this.kwin = qmlApi.kwin;
     this.qmlObjects = qmlObjects;
@@ -4234,6 +4457,9 @@ var Controller = class {
         this.qmlObjects.mffTimer,
         this.qmlObjects.dbus
       );
+    }
+    if (this.qmlObjects.ghostTimer !== null && this.qmlObjects.ghostTimer !== void 0) {
+      this.ghostHandler = new GhostHandler(this.workspace, this.qmlObjects.ghostTimer);
     }
     this.settingsHandler = new SettingsHandler(this.qmlObjects.settings);
     this.workspaceHandler = new WorkspaceHandler(this.workspace);
@@ -5654,6 +5880,32 @@ var Controller = class {
     }
     return [];
   }
+  // A picture-in-picture window keeps the spot KWin gave it: it floats over
+  // the tiled windows on every desktop and, if enabled, fades out while the
+  // cursor is over it. Applied once when the window appears (and again on
+  // adoption after a reload); moving it to one desktop afterwards stays in
+  // charge until the window is recreated.
+  applyPictureInPictureProps(window) {
+    if (!isScratchpadOwned(window)) {
+      if (config().pictureInPictureAllDesktops && !window.onAllDesktops) {
+        try {
+          window.onAllDesktops = true;
+        } catch (e) {
+          console().debug("could not put picture-in-picture window on all desktops", e);
+        }
+      }
+      if (config().pictureInPictureFloating && !window.keepAbove) {
+        try {
+          window.keepAbove = true;
+        } catch (e) {
+          console().debug("could not raise picture-in-picture window", e);
+        }
+      }
+    }
+    if (config().pictureInPictureGhost) {
+      this.ghostHandler?.setGhost(window, true);
+    }
+  }
   // Optional placement for windows that start out floating. 1..9 are the
   // cells of a 3x3 grid over the window's output; 0 leaves it to KWin.
   placeFloatingWindow(window, output) {
@@ -5698,6 +5950,10 @@ var Controller = class {
     if (isScratchpadWindow(window) && !isScratchpadCloned(window)) {
       return [];
     }
+    const pip = isPictureInPictureWindow(window);
+    if (pip) {
+      this.applyPictureInPictureProps(window);
+    }
     const ret = [];
     for (const display of Display.generateWindow(window)) {
       const driver = this.getDriver(display);
@@ -5706,7 +5962,7 @@ var Controller = class {
       }
       if (driver.getEngineType() === KWIN_ENGINE_TYPE || forceTile === false || forceTile === void 0 && !handler.wantsTiled) {
         driver.addWindowUntiled(window);
-        if (driver.getEngineType() !== KWIN_ENGINE_TYPE) {
+        if (driver.getEngineType() !== KWIN_ENGINE_TYPE && !pip) {
           this.placeFloatingWindow(window, display.output);
         }
       } else if (forceTile === true && tile != void 0 && driver.hasTile(tile)) {
@@ -5783,6 +6039,7 @@ var Controller = class {
       driver.removeWindow(window);
       ret.push(display);
     }
+    this.ghostHandler?.forget(window);
     this.windowHandlers.delete(window);
     return ret;
   }

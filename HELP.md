@@ -193,6 +193,43 @@ visible: the gesture overview expands the desktop into synthetic slots, and
 the classic overview previews the desktop's saved tiled shape. Minimized
 windows keep their shelf/chips in either overview.
 
+## Picture-in-picture and ghost windows
+
+Picture-in-picture windows never take a tile. KWin reports xx-pip windows
+(Chromium, Helium) with a Normal type in the popup layer that never wants
+input, and Firefox-style browsers use a regular toplevel titled exactly
+`Picture-in-Picture`; Folonium detects both and, by default:
+
+- leaves the window floating where KWin placed it, kept above the tiled
+  windows (`PictureInPictureFloating`),
+- puts it on all desktops (`PictureInPictureAllDesktops`; xx-pip windows
+  already are),
+- ghosts it (next paragraph).
+
+The tiling toggle can still tile a PiP window by hand afterwards. All three
+switches and the ghost opacity (`GhostOpacityPercent`, default 15) are in the
+Folonium settings dialog (Windows tab).
+
+**Ghost windows** stay on top but fade to the ghost opacity while the cursor
+is over them, so the window underneath stays readable; moving the cursor away
+restores the previous opacity. PiP windows ghost automatically when
+`PictureInPictureGhost` is on, and any window can be ghosted with the
+`Folonium: Toggle Ghost (Fade Under Cursor) for Active Window` shortcut
+(unbound by default — assign it in System Settings → Shortcuts). Ghosting a
+tiled window floats it first so it really sits over the others; toggling
+again restores opacity and stacking.
+
+One limit to know: KWin always hit-tests the topmost window, so clicks still
+land on the ghost window itself. A window's input region belongs to the
+client, and KWin scripts and effects have no click-through switch — the fade
+is the see-through half of "cursor goes behind it", not literal passthrough.
+
+In the gesture overview, windows that are on every desktop get the centre
+cell at the all-desktop level and up, labelled "All desktops", instead of
+belonging to one desktop's cell. `folonium-overview-settings sharedcenter off`
+restores the old grouping. The classic overview is unchanged: there a shared
+window appears in every desktop cell, as it does on the real desktops.
+
 ## Touchpad gesture
 
 One gesture does everything:
@@ -318,6 +355,7 @@ folonium-overview-settings design compact|balanced|spacious|minimal
 folonium-overview-settings layout grid|clock
 folonium-overview-settings gesture full|single
 folonium-overview-settings cursor on|off   # warp pointer to the selected window
+folonium-overview-settings sharedcenter on|off  # all-desktop windows in centre cell
 ```
 
 Defaults are numbers on, titles on, padding `8`, window gap `2` and `clock`
