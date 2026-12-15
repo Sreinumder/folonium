@@ -1979,6 +1979,15 @@ void FoloniumOverviewEffect::toggleMonocleUnderCursor()
         if (!eligible(window) || !window->isOnCurrentDesktop()) {
             continue;
         }
+        // Activating a minimized window unminimizes it in KWin. Minimized
+        // windows (including parked scratchpad windows) are eligible for the
+        // overview, and their stale frame geometry must never make them the
+        // monocle target: pinching out over their old rect would randomly
+        // pop them back up. The shortcut below does not need a focused
+        // window to find the display, so skipping them is safe.
+        if (window->isMinimized()) {
+            continue;
+        }
         if (window->frameGeometry().contains(cursor)) {
             target = window;
             break;
@@ -1987,7 +1996,7 @@ void FoloniumOverviewEffect::toggleMonocleUnderCursor()
     if (!target) {
         target = effects->activeWindow();
     }
-    if (target) {
+    if (target && !target->isMinimized()) {
         effects->activateWindow(target);
     }
     // The tiling script owns the monocle flag. Focus the window first, then
