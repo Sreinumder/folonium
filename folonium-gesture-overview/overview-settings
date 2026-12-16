@@ -21,6 +21,8 @@ Usage: $(basename "$0") <command> [value]
   cursor on|off      move the pointer to the selected window on release
                      (alias: transpose on|off)
   sharedcenter on|off all-desktop windows in the centre cell (default on)
+  minimized on|off   show minimized windows in the overview (default off)
+  scratchpad on|off  show scratchpad windows in the overview (default off)
   show               print the current values
 
 Settings live in kwinrc under [$GROUP].
@@ -86,6 +88,12 @@ case "${1:-}" in
     sharedcenter)
         write SharedCenter "$(bool_value "${2:-}")"
         ;;
+    minimized)
+        write ShowMinimizedWindows "$(bool_value "${2:-}")"
+        ;;
+    scratchpad)
+        write ShowScratchpadWindows "$(bool_value "${2:-}")"
+        ;;
     design)
         case "${2:-}" in
             compact)
@@ -131,6 +139,12 @@ case "${1:-}" in
         shared=$(kreadconfig6 --file kwinrc --group "$GROUP" --key SharedCenter --default true)
         case "$shared" in true) shared=on ;; *) shared=off ;; esac
         printf 'sharedcenter: %s\n' "$shared"
+        minimized=$(kreadconfig6 --file kwinrc --group "$GROUP" --key ShowMinimizedWindows --default false)
+        case "$minimized" in true) minimized=on ;; *) minimized=off ;; esac
+        printf 'minimized: %s\n' "$minimized"
+        scratchpad=$(kreadconfig6 --file kwinrc --group "$GROUP" --key ShowScratchpadWindows --default false)
+        case "$scratchpad" in true) scratchpad=on ;; *) scratchpad=off ;; esac
+        printf 'scratchpad: %s\n' "$scratchpad"
         exit 0
         ;;
     -h|--help|help)

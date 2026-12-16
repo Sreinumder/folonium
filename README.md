@@ -100,10 +100,17 @@ Uninstalling:
   - Release to focus the selected window and move the pointer onto it. No
     quick-switch mode and no persistent overview state. A single-window session
     has nothing to choose, so the gesture does nothing.
-  - Minimized windows are dimmed and badged in the overview; on the all-desktop
-    level they sit in a compact shelf inside their desktop cell. Selecting one
-    restores it. In the tiling layout a minimized window leaves the tile grid,
-    so the remaining windows expand.
+  - Minimized windows and scratchpad windows are hidden from the gesture
+    overview by default (so the gesture only offers live workspace windows);
+    `minimized on` / `scratchpad on` restore them. When shown, minimized
+    windows are dimmed and badged and sit in a compact shelf on the all-desktop
+    level, while selecting one restores it. In the tiling layout a minimized
+    window leaves the tile grid, so the remaining windows expand.
+  - The scratchpad remembers each parked window's size/position, home desktop
+    and app class/title (plus browser tab URL when Plasma Browser Integration
+    provides it) across script reloads and session restarts, matching restored
+    windows by class/title. Shortcuts include numbered toggles for scratchpad
+    slots 1–4 in addition to cycle and toggle.
   - Small windows get extra selection gravity, so they are easier to acquire
     and resist being handed over to a larger neighbour.
   - Windows that are on every desktop (PiP windows included) sit in a
@@ -113,7 +120,8 @@ Uninstalling:
     hidden. Padding around the desktop cells and the gap around each window are
     configurable, including `0`.
     Use `folonium-overview-settings` (`numbers`, `titles`, `padding`, `gap`,
-    `design`, `layout`, `gesture`, `cursor`, `show`). The experimental clock/radial layout
+    `design`, `layout`, `gesture`, `cursor`, `minimized`, `scratchpad`,
+    `show`). The experimental clock/radial layout
     is the default; `layout grid` restores the packed grid. `gesture full` keeps
     all pinch levels and tabs; `gesture single` opens one fixed desktop/monocle
     level only. `cursor off` keeps the pointer in place instead of warping it to

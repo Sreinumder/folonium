@@ -13,6 +13,7 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDBusPendingCallWatcher>
 #include <QDBusVariant>
 #include <QDir>
 #include <QFileInfo>
@@ -175,6 +176,10 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
     QDBusConnection::sessionBus().asyncCall(accessibility);
 
     loadSettings();
+    // Always keep the scratchpad ids fresh: even when scratchpad windows are
+    // hidden from the overview, a shown scratchpad window is not minimized
+    // and has to be excluded by id.
+    requestScratchpadState();
 
     m_tabActivateTimer = new QTimer(this);
     m_tabActivateTimer->setSingleShot(true);
@@ -256,6 +261,7 @@ bool FoloniumOverviewEffect::supported()
 void FoloniumOverviewEffect::reconfigure(ReconfigureFlags)
 {
     loadSettings();
+    requestScratchpadState();
     if (m_gestureMode == QStringLiteral("single")) {
         if (m_tabMode) {
             exitTabMode();
@@ -278,6 +284,10 @@ void FoloniumOverviewEffect::loadSettings()
     const KConfigGroup group(KSharedConfig::openConfig(), QString::fromLatin1(kConfigGroup));
     m_showDesktopNumbers = group.readEntry(QStringLiteral("ShowDesktopNumbers"), true);
     m_showWindowTitles = group.readEntry(QStringLiteral("ShowWindowTitles"), true);
+    // Minimized and scratchpad-parked windows are hidden from the gesture by
+    // default; both switches put them back in the overview.
+    m_showMinimizedWindows = group.readEntry(QStringLiteral("ShowMinimizedWindows"), false);
+    m_showScratchpadWindows = group.readEntry(QStringLiteral("ShowScratchpadWindows"), false);
     m_sharedCenter = group.readEntry(QStringLiteral("SharedCenter"), true);
     m_warpPointer = group.readEntry(QStringLiteral("WarpPointer"), true);
     m_padding = std::clamp(group.readEntry(QStringLiteral("Padding"), 8), 0, 96);
@@ -287,6 +297,56 @@ void FoloniumOverviewEffect::loadSettings()
     const QString gesture = group.readEntry(QStringLiteral("GestureMode"), QStringLiteral("full"));
     m_gestureMode = gesture == QStringLiteral("single") ? QStringLiteral("single") : QStringLiteral("full");
     Q_EMIT settingsChanged();
+}
+
+void FoloniumOverviewEffect::requestScratchpadState()
+{
+    QDBusMessage message = QDBusMessage::createMethodCall(
+        QStringLiteral("xyz.vaughanm.folonium"),
+        QStringLiteral("/saver"),
+        QStringLiteral("xyz.vaughanm.folonium"),
+        QStringLiteral("GetScratchpad"));
+    QDBusPendingCall call = QDBusConnection::sessionBus().asyncCall(message);
+    auto *watcher = new QDBusPendingCallWatcher(call, this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, watcher](QDBusPendingCallWatcher *) {
+                const QDBusMessage reply = watcher->reply();
+                watcher->deleteLater();
+                if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+                    return;
+                }
+                applyScratchpadState(reply.arguments().constFirst().toString());
+            });
+}
+
+void FoloniumOverviewEffect::applyScratchpadState(const QString &raw)
+{
+    QSet<QString> ids;
+    const QJsonDocument document = QJsonDocument::fromJson(raw.toUtf8());
+    if (document.isObject()) {
+        const QJsonObject object = document.object();
+        const QJsonArray order = object.value(QStringLiteral("order")).toArray();
+        for (const QJsonValue &value : order) {
+            ids.insert(value.toString());
+        }
+        // Clones are normally in order too; include them defensively.
+        const QJsonArray clones = object.value(QStringLiteral("clones")).toArray();
+        for (const QJsonValue &value : clones) {
+            ids.insert(value.toString());
+        }
+    }
+    if (ids == m_scratchpadIds) {
+        return;
+    }
+    m_scratchpadIds = ids;
+    if (m_open) {
+        rebuildLayout();
+        if (!m_rects.contains(m_selectedId)) {
+            chooseInitialSelection();
+        }
+        anchorPointer();
+        effects->addRepaintFull();
+    }
 }
 
 int FoloniumOverviewEffect::requestedEffectChainPosition() const
@@ -312,6 +372,7 @@ void FoloniumOverviewEffect::pinchGestureBegin(PointerPinchGestureBeginEvent *ev
     if (event->fingerCount != kFingers || effects->isScreenLocked()) {
         return;
     }
+    requestScratchpadState();
     m_gesture = true;
     m_monocleGesture = false;
     m_gestureBlocked = false;
@@ -803,10 +864,19 @@ bool FoloniumOverviewEffect::eligible(EffectWindow *window, bool anyActivity) co
     if (!window || window->isDeleted()) {
         return false;
     }
-    // Minimized windows still have a place in the overview so they can be
-    // selected and restored. isHidden() is true for them, so only apply that
-    // filter to windows that are actually visible.
+    // Minimized windows and parked scratchpad windows are excluded by default
+    // so the gesture only offers live workspace windows. The settings toggles
+    // put them back (for example to restore a minimized window from the
+    // overview or to borrow a scratchpad window).
     const bool minimized = window->isMinimized();
+    if (minimized && !m_showMinimizedWindows) {
+        return false;
+    }
+    if (!m_showScratchpadWindows && m_scratchpadIds.contains(window->internalId().toString())) {
+        return false;
+    }
+    // isHidden() is true for minimized windows, so only apply that filter to
+    // windows that are actually visible.
     const bool fullscreen = window->isFullScreen();
     if (!minimized && !fullscreen && window->isHidden()) {
         return false;
@@ -1981,11 +2051,12 @@ void FoloniumOverviewEffect::toggleMonocleUnderCursor()
         }
         // Activating a minimized window unminimizes it in KWin. Minimized
         // windows (including parked scratchpad windows) are eligible for the
-        // overview, and their stale frame geometry must never make them the
-        // monocle target: pinching out over their old rect would randomly
-        // pop them back up. The shortcut below does not need a focused
-        // window to find the display, so skipping them is safe.
-        if (window->isMinimized()) {
+        // overview when the settings allow them, and their stale frame
+        // geometry must never make them the monocle target: pinching out over
+        // their old rect would randomly pop them back up. The shortcut below
+        // does not need a focused window to find the display, so skipping
+        // them is safe.
+        if (window->isMinimized() || m_scratchpadIds.contains(window->internalId().toString())) {
             continue;
         }
         if (window->frameGeometry().contains(cursor)) {

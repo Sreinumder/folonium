@@ -250,6 +250,50 @@ Item {
         sequence: "";
     }
 
+    function toggleScratchpadWindow1() {
+        return toggleScratchpadWindow1Obj;
+    }
+    ShortcutHandler {
+        id: toggleScratchpadWindow1Obj;
+
+        name: "FoloniumToggleScratchpadWindow1";
+        text: "Folonium: Toggle Scratchpad Window 1";
+        sequence: "";
+    }
+
+    function toggleScratchpadWindow2() {
+        return toggleScratchpadWindow2Obj;
+    }
+    ShortcutHandler {
+        id: toggleScratchpadWindow2Obj;
+
+        name: "FoloniumToggleScratchpadWindow2";
+        text: "Folonium: Toggle Scratchpad Window 2";
+        sequence: "";
+    }
+
+    function toggleScratchpadWindow3() {
+        return toggleScratchpadWindow3Obj;
+    }
+    ShortcutHandler {
+        id: toggleScratchpadWindow3Obj;
+
+        name: "FoloniumToggleScratchpadWindow3";
+        text: "Folonium: Toggle Scratchpad Window 3";
+        sequence: "";
+    }
+
+    function toggleScratchpadWindow4() {
+        return toggleScratchpadWindow4Obj;
+    }
+    ShortcutHandler {
+        id: toggleScratchpadWindow4Obj;
+
+        name: "FoloniumToggleScratchpadWindow4";
+        text: "Folonium: Toggle Scratchpad Window 4";
+        sequence: "";
+    }
+
     function toggleScratchpad() {
         return toggleScratchpadObj;
     }

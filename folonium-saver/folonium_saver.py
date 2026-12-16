@@ -45,6 +45,7 @@ Implemented with jeepney so there is no python-dbus/C-extension dependency.
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -94,6 +95,36 @@ MPRIS_IFACE = "org.mpris.MediaPlayer2"
 PLAYER_IFACE = "org.mpris.MediaPlayer2.Player"
 PROPS_IFACE = "org.freedesktop.DBus.Properties"
 STATE_LIMIT = 4096
+# Scratchpad state now carries per-window identities (class/title/URL) and
+# pending entries so it survives a full restart, which can exceed the small
+# volatile state limit.
+SCRATCHPAD_LIMIT = 65536
+MAX_SCRATCHPAD_ENTRIES = 256
+BROWSER_HINTS = (
+    "firefox", "librewolf", "chromium", "chrome", "brave", "helium",
+    "edge", "vivaldi", "opera", "browser",
+)
+
+
+def folonium_tabs_path():
+    """Locate the installed tab/URL helper without relying on PATH alone."""
+    found = shutil.which("folonium-tabs")
+    if found:
+        return found
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    candidates = [
+        os.path.join(os.path.dirname(data_home), "bin", "folonium-tabs"),
+        os.path.expanduser("~/.local/bin/folonium-tabs"),
+        os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            "..", "folonium-gesture-overview", "folonium-tabs",
+        ),
+    ]
+    for candidate in candidates:
+        candidate = os.path.normpath(candidate)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return ""
 
 
 def variant_value(props, key, default=None):
@@ -256,6 +287,16 @@ class Store:
             self._dirty_at = time.monotonic()
             return True
         return False
+
+    def get_scratchpad(self):
+        value = self.data.get("scratchpad")
+        return value if isinstance(value, dict) else None
+
+    def set_scratchpad(self, state):
+        if self.data.get("scratchpad") == state:
+            return
+        self.data["scratchpad"] = state
+        self._dirty_at = time.monotonic()
 
     def tick(self):
         """Flush if a debounced write is due. Call from the main loop."""
@@ -572,8 +613,20 @@ class Saver:
         # One pending command from the overview effect to the script.
         self.request = ""
         # Scratchpad membership and the window currently shown, published by
-        # the script for the overview and kept across a script reload.
-        self.scratchpad = ""
+        # the script for the overview and kept across a script reload and a
+        # full restart. The store persists the same JSON object on disk.
+        stored = self.store.get_scratchpad()
+        self.scratchpad_state = dict(stored) if isinstance(stored, dict) else {}
+        self.scratchpad = (
+            json.dumps(self.scratchpad_state, separators=(",", ":"))
+            if self.scratchpad_state else ""
+        )
+        # Browser URL lookups run off the D-Bus loop; results are folded back
+        # into the persisted state on the next main-loop tick.
+        self._url_results = []
+        self._url_inflight = set()
+        self._url_attempted = set()
+        self._url_lock = threading.Lock()
         # Timestamp of the script instance that owns the request stream. It is
         # used as the epoch token itself: unlike a counter reset on every saver
         # restart, a timestamp still orders instances correctly after one, so a
@@ -786,8 +839,205 @@ class Saver:
             return ""
         return self.state.get(display_key, "")
 
+    def _valid_scratchpad_state(self, state):
+        order = state.get("order")
+        if not isinstance(order, list) or len(order) > MAX_SCRATCHPAD_ENTRIES:
+            return False
+        if not all(isinstance(item, str) and len(item) <= 128 for item in order):
+            return False
+        for name in ("clones",):
+            value = state.get(name)
+            if value is None:
+                continue
+            if not isinstance(value, list) or len(value) > MAX_SCRATCHPAD_ENTRIES:
+                return False
+            if not all(isinstance(item, str) and len(item) <= 128 for item in value):
+                return False
+        pending = state.get("pending")
+        if pending is not None:
+            if not isinstance(pending, list) or len(pending) > MAX_SCRATCHPAD_ENTRIES:
+                return False
+            if not all(isinstance(item, dict) for item in pending):
+                return False
+        identities = state.get("identities")
+        if identities is not None and not isinstance(identities, dict):
+            return False
+        return True
+
+    def _scratchpad_identity_key(self, meta):
+        if not isinstance(meta, dict):
+            return None
+        cls = str(meta.get("class") or meta.get("name") or "").strip().lower()
+        title = " ".join(str(meta.get("title") or "").split()).lower()
+        if not cls and not title:
+            return None
+        return (cls, title)
+
+    def _scratchpad_browser_key(self, meta):
+        if not isinstance(meta, dict):
+            return None
+        cls = str(meta.get("class") or meta.get("name") or "").strip().lower()
+        title = " ".join(str(meta.get("title") or "").split()).lower()
+        try:
+            pid = int(meta.get("pid") or 0)
+        except (TypeError, ValueError):
+            pid = 0
+        return (cls, title, pid)
+
+    def _merge_scratchpad_urls(self, state, previous):
+        if not isinstance(previous, dict):
+            return
+        prev_by_key = {}
+
+        def remember(meta):
+            if not isinstance(meta, dict):
+                return
+            url = meta.get("url")
+            if not isinstance(url, str) or not url:
+                return
+            key = self._scratchpad_identity_key(meta)
+            if key is not None:
+                prev_by_key[key] = url
+
+        old_identities = previous.get("identities")
+        if isinstance(old_identities, dict):
+            for meta in old_identities.values():
+                remember(meta)
+        old_pending = previous.get("pending")
+        if isinstance(old_pending, list):
+            for meta in old_pending:
+                remember(meta)
+
+        def apply(meta):
+            if not isinstance(meta, dict):
+                return
+            current = meta.get("url")
+            if isinstance(current, str) and current:
+                return
+            key = self._scratchpad_identity_key(meta)
+            if key is None:
+                return
+            url = prev_by_key.get(key, "")
+            if url:
+                meta["url"] = url
+
+        identities = state.get("identities")
+        if isinstance(identities, dict):
+            for meta in identities.values():
+                apply(meta)
+        pending = state.get("pending")
+        if isinstance(pending, list):
+            for meta in pending:
+                apply(meta)
+
+    def _schedule_browser_url_lookups(self, state):
+        seen = set()
+
+        def consider(meta):
+            if not isinstance(meta, dict):
+                return
+            cls = str(meta.get("class") or meta.get("name") or "").strip()
+            if not any(hint in cls.lower() for hint in BROWSER_HINTS):
+                return
+            url = meta.get("url")
+            if isinstance(url, str) and url:
+                return
+            title = str(meta.get("title") or "").strip()
+            try:
+                pid = int(meta.get("pid") or 0)
+            except (TypeError, ValueError):
+                pid = 0
+            if not title or pid <= 0:
+                return
+            key = self._scratchpad_browser_key(meta)
+            if key is None:
+                return
+            with self._url_lock:
+                if key in self._url_inflight or key in self._url_attempted or key in seen:
+                    return
+                seen.add(key)
+                self._url_inflight.add(key)
+                self._url_attempted.add(key)
+            threading.Thread(
+                target=self._lookup_browser_url_worker,
+                args=(key, pid, title, cls),
+                daemon=True,
+            ).start()
+
+        identities = state.get("identities")
+        if isinstance(identities, dict):
+            for meta in identities.values():
+                consider(meta)
+        pending = state.get("pending")
+        if isinstance(pending, list):
+            for meta in pending:
+                consider(meta)
+
+    def _lookup_browser_url_worker(self, key, pid, title, app_class):
+        url = ""
+        path = folonium_tabs_path()
+        if path:
+            try:
+                result = subprocess.run(
+                    [
+                        path,
+                        "--pid", str(pid),
+                        f"--title={title}",
+                        f"--class={app_class}",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                if result.returncode == 0 and result.stdout.strip():
+                    tabs = json.loads(result.stdout)
+                    if isinstance(tabs, list):
+                        active = next(
+                            (tab for tab in tabs
+                             if isinstance(tab, dict) and tab.get("active") is True),
+                            None,
+                        )
+                        if active is None and len(tabs) == 1 and isinstance(tabs[0], dict):
+                            active = tabs[0]
+                        if isinstance(active, dict):
+                            url = str(active.get("url") or "")
+            except (OSError, subprocess.SubprocessError, ValueError):
+                url = ""
+        with self._url_lock:
+            self._url_results.append((key, url))
+
+    def tick(self):
+        with self._url_lock:
+            if not self._url_results:
+                return
+            results = self._url_results
+            self._url_results = []
+        changed = False
+        for key, url in results:
+            with self._url_lock:
+                self._url_inflight.discard(key)
+            if not url:
+                continue
+            state = self.scratchpad_state
+            if not isinstance(state, dict):
+                continue
+            targets = []
+            identities = state.get("identities")
+            if isinstance(identities, dict):
+                targets.extend(meta for meta in identities.values() if isinstance(meta, dict))
+            pending = state.get("pending")
+            if isinstance(pending, list):
+                targets.extend(meta for meta in pending if isinstance(meta, dict))
+            for meta in targets:
+                if self._scratchpad_browser_key(meta) == key and meta.get("url") != url:
+                    meta["url"] = url
+                    changed = True
+        if changed:
+            self.scratchpad = json.dumps(self.scratchpad_state, separators=(",", ":"))
+            self.store.set_scratchpad(self.scratchpad_state)
+
     def set_scratchpad(self, state_json):
-        if not isinstance(state_json, str) or len(state_json) > STATE_LIMIT:
+        if not isinstance(state_json, str) or len(state_json) > SCRATCHPAD_LIMIT:
             log("SetScratchpad got an oversized or non-string state, ignoring")
             return
         try:
@@ -795,10 +1045,15 @@ class Saver:
         except (ValueError, TypeError):
             log(f"SetScratchpad got unparseable JSON, ignoring: {state_json!r}")
             return
-        if not isinstance(state, dict) or not isinstance(state.get("order"), list):
+        if not isinstance(state, dict) or not self._valid_scratchpad_state(state):
             log(f"SetScratchpad got a malformed state, ignoring: {state!r}")
             return
-        self.scratchpad = state_json
+        previous = self.scratchpad_state if isinstance(self.scratchpad_state, dict) else {}
+        self._merge_scratchpad_urls(state, previous)
+        self.scratchpad_state = state
+        self.scratchpad = json.dumps(state, separators=(",", ":"))
+        self.store.set_scratchpad(state)
+        self._schedule_browser_url_lookups(state)
 
     def set_global_setting(self, key, value):
         kind = GLOBAL_KEYS.get(key)
@@ -1080,6 +1335,7 @@ def main():
                 else:
                     conn.send(make_reply(msg, signature, body))
             saver.store.tick()
+            saver.tick()
             kwin_watcher.tick(conn)
     except (KeyboardInterrupt, BrokenPipeError):
         pass

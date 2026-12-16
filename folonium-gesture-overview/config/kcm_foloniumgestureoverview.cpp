@@ -27,6 +27,8 @@ public:
         m_numbers = new QCheckBox(widget());
         m_titles = new QCheckBox(widget());
         m_cursor = new QCheckBox(widget());
+        m_minimized = new QCheckBox(widget());
+        m_scratchpad = new QCheckBox(widget());
         m_sharedCenter = new QCheckBox(widget());
 
         m_padding = new QSpinBox(widget());
@@ -45,6 +47,8 @@ public:
         form->addRow(QStringLiteral("Show desktop numbers"), m_numbers);
         form->addRow(QStringLiteral("Show window titles"), m_titles);
         form->addRow(QStringLiteral("Move cursor to selected window"), m_cursor);
+        form->addRow(QStringLiteral("Show minimized windows"), m_minimized);
+        form->addRow(QStringLiteral("Show scratchpad windows"), m_scratchpad);
         form->addRow(QStringLiteral("All-desktop windows in centre cell"), m_sharedCenter);
         form->addRow(QStringLiteral("Padding around cells"), m_padding);
         form->addRow(QStringLiteral("Gap around windows"), m_gap);
@@ -54,6 +58,8 @@ public:
         connect(m_numbers, &QCheckBox::toggled, this, [this] { markAsChanged(); });
         connect(m_titles, &QCheckBox::toggled, this, [this] { markAsChanged(); });
         connect(m_cursor, &QCheckBox::toggled, this, [this] { markAsChanged(); });
+        connect(m_minimized, &QCheckBox::toggled, this, [this] { markAsChanged(); });
+        connect(m_scratchpad, &QCheckBox::toggled, this, [this] { markAsChanged(); });
         connect(m_sharedCenter, &QCheckBox::toggled, this, [this] { markAsChanged(); });
         connect(m_padding, &QSpinBox::valueChanged, this, [this] { markAsChanged(); });
         connect(m_gap, &QSpinBox::valueChanged, this, [this] { markAsChanged(); });
@@ -69,6 +75,8 @@ public:
         m_numbers->setChecked(group.readEntry(QStringLiteral("ShowDesktopNumbers"), true));
         m_titles->setChecked(group.readEntry(QStringLiteral("ShowWindowTitles"), true));
         m_cursor->setChecked(group.readEntry(QStringLiteral("WarpPointer"), true));
+        m_minimized->setChecked(group.readEntry(QStringLiteral("ShowMinimizedWindows"), false));
+        m_scratchpad->setChecked(group.readEntry(QStringLiteral("ShowScratchpadWindows"), false));
         m_sharedCenter->setChecked(group.readEntry(QStringLiteral("SharedCenter"), true));
         m_padding->setValue(std::clamp(group.readEntry(QStringLiteral("Padding"), 8), 0, 96));
         m_gap->setValue(std::clamp(group.readEntry(QStringLiteral("WindowGap"), 2), 0, 32));
@@ -85,6 +93,8 @@ public:
         group.writeEntry(QStringLiteral("ShowDesktopNumbers"), m_numbers->isChecked());
         group.writeEntry(QStringLiteral("ShowWindowTitles"), m_titles->isChecked());
         group.writeEntry(QStringLiteral("WarpPointer"), m_cursor->isChecked());
+        group.writeEntry(QStringLiteral("ShowMinimizedWindows"), m_minimized->isChecked());
+        group.writeEntry(QStringLiteral("ShowScratchpadWindows"), m_scratchpad->isChecked());
         group.writeEntry(QStringLiteral("SharedCenter"), m_sharedCenter->isChecked());
         group.writeEntry(QStringLiteral("Padding"), m_padding->value());
         group.writeEntry(QStringLiteral("WindowGap"), m_gap->value());
@@ -112,6 +122,8 @@ public:
         m_numbers->setChecked(true);
         m_titles->setChecked(true);
         m_cursor->setChecked(true);
+        m_minimized->setChecked(false);
+        m_scratchpad->setChecked(false);
         m_sharedCenter->setChecked(true);
         m_padding->setValue(8);
         m_gap->setValue(2);
@@ -131,6 +143,8 @@ private:
     QCheckBox *m_numbers = nullptr;
     QCheckBox *m_titles = nullptr;
     QCheckBox *m_cursor = nullptr;
+    QCheckBox *m_minimized = nullptr;
+    QCheckBox *m_scratchpad = nullptr;
     QCheckBox *m_sharedCenter = nullptr;
     QSpinBox *m_padding = nullptr;
     QSpinBox *m_gap = nullptr;

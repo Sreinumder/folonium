@@ -172,11 +172,33 @@ visible tile layout. A `[1 1]` desktop therefore becomes `[1]` while one window
 is minimized, and returns to `[1 1]` when the window is restored. The remaining
 window expands instead of leaving an empty slot.
 
-In the overview, minimized windows are shown dimmed and carry a minimize badge.
-On the all-desktop level they sit in a compact shelf at the bottom of their
-desktop cell, so they do not overlap the expanded active window. Selecting a
-minimized window restores and focuses it. Window title bands also use a large
-app icon that overlaps the top edge of the dark band.
+In the gesture overview, minimized windows are hidden by default so the
+gesture only offers live workspace windows; `folonium-overview-settings
+minimized on` puts them back, dimmed and badged. On the all-desktop level they
+then sit in a compact shelf at the bottom of their desktop cell, so they do
+not overlap the expanded active window. Selecting a minimized window restores
+and focuses it. Window title bands also use a large app icon that overlaps the
+top edge of the dark band. The classic scripted overview still shows minimized
+windows (and scratchpad chips) as before.
+
+## Scratchpad
+
+Park as many windows as you like with `Folonium: Send or Unsend Active Window
+to Scratchpad`; cycle them with `Folonium: Cycle Scratchpad Windows`, or toggle
+stack slots directly with `Folonium: Toggle Scratchpad Window 1` through
+`Toggle Scratchpad Window 4`. `Folonium: Toggle Scratchpad` shows or hides the
+window last displayed, and `Folonium: Clone Active Window to Scratchpad` keeps
+a tiled copy available to other desktops.
+
+The scratchpad is persisted in `~/.config/folonium/settings.json` together
+with each window's last overlay size and position, its pre-scratchpad floating
+geometry, home desktop and application class/title (and, for browsers, the
+active tab URL when Plasma Browser Integration can report it). After a script
+reload or a full session restart the saved entries are matched back to the
+restored windows by id first and then by application class/title, so a
+scratchpad window returns to the same stack slot and size/position. Entries
+whose application has not opened yet wait briefly during session restore and
+are then dropped if the window never comes back.
 
 ### Fullscreen windows
 
@@ -191,7 +213,8 @@ Both overviews present a desktop that has a fullscreen window with a tiled
 preview instead of the real geometry, so every window on that desktop stays
 visible: the gesture overview expands the desktop into synthetic slots, and
 the classic overview previews the desktop's saved tiled shape. Minimized
-windows keep their shelf/chips in either overview.
+windows keep their shelf/chips whenever the overview is showing them (the
+classic overview always does; the gesture needs `minimized on`).
 
 ## Picture-in-picture and ghost windows
 
@@ -356,10 +379,15 @@ folonium-overview-settings layout grid|clock
 folonium-overview-settings gesture full|single
 folonium-overview-settings cursor on|off   # warp pointer to the selected window
 folonium-overview-settings sharedcenter on|off  # all-desktop windows in centre cell
+folonium-overview-settings minimized on|off     # show minimized windows (default off)
+folonium-overview-settings scratchpad on|off    # show scratchpad windows (default off)
 ```
 
-Defaults are numbers on, titles on, padding `8`, window gap `2` and `clock`
-layout. Use `layout grid` for the packed grid and `layout clock` for the
+Defaults are numbers on, titles on, minimized off, scratchpad off, padding `8`,
+window gap `2` and `clock` layout. Scratchpad windows and minimized windows are
+excluded from the touchpad gesture unless those two switches are turned back
+on; the classic overview keeps its own separate scratchpad strip/minimized
+chips. Use `layout grid` for the packed grid and `layout clock` for the
 radial/clock arrangement. The clock layout solves the largest non-overlapping
 cell for the item count, so two desktops or windows grow to nearly half the
 screen each instead of leaving a small ring in the middle; exactly four items

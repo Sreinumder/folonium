@@ -8,6 +8,7 @@
 #include <PlasmaActivities/Consumer>
 
 #include <QHash>
+#include <QSet>
 #include <QVector>
 #include <QList>
 #include <QPointF>
@@ -135,6 +136,8 @@ private:
     int desktopWindowCount(VirtualDesktop *desktop) const;
     int populatedActivityCount() const;
     void rebuildLayout();
+    void requestScratchpadState();
+    void applyScratchpadState(const QString &raw);
     void chooseInitialSelection();
     void moveFocusBy(const QPointF &delta);
     void anchorPointer();
@@ -164,6 +167,9 @@ private:
     int m_levelFloor = 0;
     bool m_showDesktopNumbers = true;
     bool m_showWindowTitles = true;
+    bool m_showMinimizedWindows = false;
+    bool m_showScratchpadWindows = false;
+    QSet<QString> m_scratchpadIds;
     bool m_sharedCenter = true;
     QRectF m_sharedCellRect;
     bool m_warpPointer = true;
