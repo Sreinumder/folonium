@@ -29,6 +29,7 @@ class VirtualDesktop;
 class FoloniumOverviewEffect : public QuickSceneEffect, public InputEventSpy
 {
     Q_OBJECT
+    Q_PROPERTY(bool sceneActive READ sceneActive NOTIFY sceneActiveChanged)
     Q_PROPERTY(qreal progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(qreal zoom READ zoom NOTIFY zoomChanged)
     Q_PROPERTY(int level READ level NOTIFY levelChanged)
@@ -68,6 +69,7 @@ public:
     void reconfigure(ReconfigureFlags flags) override;
     int requestedEffectChainPosition() const override;
 
+    bool sceneActive() const { return m_sceneActive; }
     qreal progress() const { return m_progress; }
     qreal zoom() const;
     int level() const { return m_level; }
@@ -104,6 +106,7 @@ public:
     void pinchGestureCancelled(PointerPinchGestureCancelEvent *event) override;
 
 Q_SIGNALS:
+    void sceneActiveChanged();
     void progressChanged();
     void zoomChanged();
     void levelChanged();
@@ -114,6 +117,7 @@ Q_SIGNALS:
 
 private:
     void loadSettings();
+    void setSceneActive(bool active);
     void setState(State state);
     void startOverview(qreal initialProgress);
     void setProgress(qreal progress);
@@ -157,6 +161,7 @@ private:
     VirtualDesktop *desktopFor(EffectWindow *window, const QList<VirtualDesktop *> &desktops) const;
 
     State m_state = State::Normal;
+    bool m_sceneActive = false;
     bool m_gesture = false;
     bool m_open = false;
     bool m_monocleGesture = false;

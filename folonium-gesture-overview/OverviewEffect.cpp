@@ -243,6 +243,7 @@ FoloniumOverviewEffect::FoloniumOverviewEffect()
             setState(State::Normal);
             Q_EMIT progressChanged();
             Q_EMIT zoomChanged();
+            setSceneActive(false);
             setRunning(false);
         }
     });
@@ -352,6 +353,15 @@ void FoloniumOverviewEffect::applyScratchpadState(const QString &raw)
 int FoloniumOverviewEffect::requestedEffectChainPosition() const
 {
     return 95;
+}
+
+void FoloniumOverviewEffect::setSceneActive(bool active)
+{
+    if (m_sceneActive == active) {
+        return;
+    }
+    m_sceneActive = active;
+    Q_EMIT sceneActiveChanged();
 }
 
 void FoloniumOverviewEffect::setState(State state)
@@ -508,6 +518,12 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
     }
 
     m_animation->stop();
+    // Apply the new opening state without opacity/position transitions. The
+    // cached QML scene sits at the closed (black) state; letting its Behaviors
+    // animate from there makes the first frame flash before the real desktops
+    // appear. With animations disabled the scene snaps to the opening frame
+    // before it is shown.
+    setSceneActive(false);
 
     // Choose the opening level from what actually exists:
     //   windows in another activity          -> level 3
@@ -607,6 +623,7 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
     m_progress = std::clamp(initialProgress, 0.0, 1.0);
     Q_EMIT progressChanged();
     Q_EMIT zoomChanged();
+    setSceneActive(true);
     m_open = true;
     setState(State::Overview);
     setRunning(true);
@@ -618,6 +635,7 @@ void FoloniumOverviewEffect::startOverview(qreal initialProgress)
     if (!isRunning()) {
         m_open = false;
         setState(State::Normal);
+        setSceneActive(false);
         m_level = 0;
         Q_EMIT levelChanged();
         return;
@@ -843,6 +861,7 @@ void FoloniumOverviewEffect::animationFinished()
         m_tabRequestWindowId.clear();
         Q_EMIT tabsChanged();
         setState(State::Normal);
+        setSceneActive(false);
         setRunning(false);
         m_level = 0;
         Q_EMIT levelChanged();

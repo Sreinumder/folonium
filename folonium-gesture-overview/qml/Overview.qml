@@ -17,6 +17,7 @@ Item {
 
     readonly property QtObject targetScreen: KWinComponents.SceneView.screen
     readonly property QtObject effect: KWinComponents.SceneView.effect
+    readonly property bool sceneActive: effect.sceneActive
     readonly property QtObject currentDesktop: KWinComponents.SceneView.currentDesktop
     readonly property string activity: KWinComponents.Workspace.currentActivity
 
@@ -75,6 +76,7 @@ Item {
         opacity: root.tabMode ? 0 : (root.level === 1 ? 1 : (root.level === 2 ? 1 - root.p : 0))
 
         Behavior on opacity {
+            enabled: root.sceneActive
             NumberAnimation {
                 duration: 240
                 easing.type: Easing.BezierSpline
@@ -113,6 +115,7 @@ Item {
             opacity: (root.tabMode ? 0 : (root.level === 2 && cells.length > 0) ? root.p : 0)
 
             Behavior on opacity {
+                enabled: root.sceneActive
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -166,6 +169,7 @@ Item {
             clip: true
 
             Behavior on opacity {
+                enabled: root.sceneActive
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -173,6 +177,7 @@ Item {
                 }
             }
             Behavior on x {
+                enabled: root.sceneActive
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -180,6 +185,7 @@ Item {
                 }
             }
             Behavior on y {
+                enabled: root.sceneActive
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -187,6 +193,7 @@ Item {
                 }
             }
             Behavior on width {
+                enabled: root.sceneActive
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -194,6 +201,7 @@ Item {
                 }
             }
             Behavior on height {
+                enabled: root.sceneActive
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -232,6 +240,7 @@ Item {
             height: modelData.h * root.cellScale
 
             Behavior on opacity {
+                enabled: root.sceneActive
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -271,6 +280,7 @@ Item {
         height: present ? cell[3] * root.zoom : 0
 
         Behavior on opacity {
+            enabled: root.sceneActive
             NumberAnimation {
                 duration: 240
                 easing.type: Easing.BezierSpline
@@ -365,7 +375,7 @@ Item {
             z: selected ? 2 : 1 + Math.min(0.9, window.stackingOrder / 10000)
 
             Behavior on x {
-                enabled: root.animateLayout
+                enabled: root.sceneActive && root.animateLayout
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -373,7 +383,7 @@ Item {
                 }
             }
             Behavior on y {
-                enabled: root.animateLayout
+                enabled: root.sceneActive && root.animateLayout
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -381,7 +391,7 @@ Item {
                 }
             }
             Behavior on width {
-                enabled: root.animateLayout
+                enabled: root.sceneActive && root.animateLayout
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -389,7 +399,7 @@ Item {
                 }
             }
             Behavior on height {
-                enabled: root.animateLayout
+                enabled: root.sceneActive && root.animateLayout
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -397,9 +407,11 @@ Item {
                 }
             }
             Behavior on opacity {
+                enabled: root.sceneActive
                 NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
             }
             Behavior on scale {
+                enabled: root.sceneActive
                 NumberAnimation { duration: 170; easing.type: Easing.OutCubic }
             }
 
@@ -580,6 +592,7 @@ Item {
             styleColor: Qt.rgba(0, 0, 0, 0.65)
 
             Behavior on opacity {
+                enabled: root.sceneActive
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
@@ -598,6 +611,7 @@ Item {
         z: 4.5
 
         Behavior on opacity {
+            enabled: root.sceneActive
             NumberAnimation {
                 duration: 180
                 easing.type: Easing.BezierSpline
@@ -625,6 +639,7 @@ Item {
         clip: true
 
         Behavior on opacity {
+            enabled: root.sceneActive
             NumberAnimation {
                 duration: 180
                 easing.type: Easing.BezierSpline
@@ -632,6 +647,7 @@ Item {
             }
         }
         Behavior on x {
+            enabled: root.sceneActive
             NumberAnimation {
                 duration: 240
                 easing.type: Easing.BezierSpline
@@ -639,6 +655,7 @@ Item {
             }
         }
         Behavior on y {
+            enabled: root.sceneActive
             NumberAnimation {
                 duration: 240
                 easing.type: Easing.BezierSpline
@@ -646,6 +663,7 @@ Item {
             }
         }
         Behavior on width {
+            enabled: root.sceneActive
             NumberAnimation {
                 duration: 240
                 easing.type: Easing.BezierSpline
@@ -653,6 +671,7 @@ Item {
             }
         }
         Behavior on height {
+            enabled: root.sceneActive
             NumberAnimation {
                 duration: 240
                 easing.type: Easing.BezierSpline
@@ -679,6 +698,7 @@ Item {
         z: 4.7
 
         Behavior on opacity {
+            enabled: root.sceneActive
             NumberAnimation {
                 duration: 180
                 easing.type: Easing.BezierSpline
@@ -784,6 +804,7 @@ Item {
             styleColor: Qt.rgba(0, 0, 0, 0.6)
 
             Behavior on opacity {
+                enabled: root.sceneActive
                 NumberAnimation {
                     duration: 240
                     easing.type: Easing.BezierSpline
