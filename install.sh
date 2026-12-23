@@ -140,8 +140,17 @@ EOF
 }
 
 restart_saver() {
+    # Keep the scratchpad stack across the upgrade: read it from the running
+    # saver before replacing the process, then hand it to the new one.
+    local scratch=""
+    scratch=$(qdbus_cmd xyz.vaughanm.folonium /saver \
+        xyz.vaughanm.folonium.GetScratchpad 2>/dev/null || true)
     pkill -f -- "$SAVER_DIR/folonium_saver.py" >/dev/null 2>&1 || true
     sleep 0.2
+    if [ -n "$scratch" ]; then
+        qdbus_cmd xyz.vaughanm.folonium /saver \
+            xyz.vaughanm.folonium.SetScratchpad "$scratch" >/dev/null 2>&1 || true
+    fi
     qdbus_cmd xyz.vaughanm.folonium /saver xyz.vaughanm.folonium.Ping >/dev/null 2>&1 || true
 }
 

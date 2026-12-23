@@ -28,6 +28,12 @@ PlasmaCore.Dialog {
     property int verticalRatioCount: 0;
     property bool kwinActive: false;
     property bool monocleActive: false;
+    // Numbered scratchpad slots: { slot, id, title, appClass, shown, clone }.
+    property var scratchpadSlots: [];
+
+    function setScratchpad(slots) {
+        this.scratchpadSlots = slots !== undefined ? slots : [];
+    }
     x: (screenGeometry.x + screenGeometry.width / 2) - width / 2;
     y: (screenGeometry.y + screenGeometry.height / 2) - height / 2;
 
@@ -128,6 +134,7 @@ PlasmaCore.Dialog {
     signal toggleKwinEngine();
     signal toggleMonocle();
     signal selectCustomLayoutTab(desktop: var, activity: var, output: var, tabIndex: int);
+    signal scratchpadClose(string id);
 
     mainItem: GridLayout {
         columns: 2;
@@ -316,6 +323,51 @@ PlasmaCore.Dialog {
             onClicked: {
                 root.engineSettings.mirrorLayout = !root.engineSettings.mirrorLayout;
                 root.saveSettingsFn();
+            }
+        }
+
+        // What the numbered scratchpad keys hold right now, with a close
+        // button that takes a window back out of the scratchpad.
+        PC3.Label {
+            visible: root.scratchpadSlots.length > 0;
+            text: "Scratchpad:";
+            Layout.alignment: Qt.AlignTop;
+        }
+        ColumnLayout {
+            visible: root.scratchpadSlots.length > 0;
+            Layout.fillWidth: true;
+            spacing: 2;
+
+            Repeater {
+                model: root.scratchpadSlots;
+
+                delegate: RowLayout {
+                    required property var modelData;
+                    Layout.fillWidth: true;
+                    spacing: 4;
+
+                    PC3.Label {
+                        text: modelData.slot + ". " + (modelData.title || modelData.appClass || "window");
+                        Layout.fillWidth: true;
+                        elide: Text.ElideRight;
+                    }
+                    PC3.Label {
+                        visible: modelData.shown === true;
+                        text: "(shown)";
+                        opacity: 0.7;
+                        font.italic: true;
+                    }
+                    PC3.Label {
+                        visible: modelData.clone === true;
+                        text: "(clone)";
+                        opacity: 0.7;
+                        font.italic: true;
+                    }
+                    PC3.Button {
+                        text: "\u2715";
+                        onClicked: root.scratchpadClose(modelData.id);
+                    }
+                }
             }
         }
 

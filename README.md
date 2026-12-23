@@ -110,7 +110,9 @@ Uninstalling:
     and app class/title (plus browser tab URL when Plasma Browser Integration
     provides it) across script reloads and session restarts, matching restored
     windows by class/title. Shortcuts include numbered toggles for scratchpad
-    slots 1–4 in addition to cycle and toggle.
+    slots 1–4 in addition to cycle and toggle; an empty slot can run a
+    configured launcher command and capture its window. The settings menu
+    lists the slots and can close each one.
   - Small windows get extra selection gravity, so they are easier to acquire
     and resist being handed over to a larger neighbour.
   - Windows that are on every desktop (PiP windows included) sit in a

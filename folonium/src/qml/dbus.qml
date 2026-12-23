@@ -105,6 +105,20 @@ Item {
         method: "SetScratchpad";
     }
 
+    // The script cannot spawn processes; the saver runs a configured
+    // scratchpad launcher command for it.
+    function runCommand() {
+        return runCommandObj;
+    }
+    DBusCall {
+        id: runCommandObj;
+
+        service: "xyz.vaughanm.folonium";
+        path: "/saver";
+        dbusInterface: "xyz.vaughanm.folonium";
+        method: "RunCommand";
+    }
+
     // Registers this script instance as the newest one. TakeRequest only
     // answers a caller that presents this epoch, so instances left over from
     // a reload stop handling requests instead of acting on stale state.

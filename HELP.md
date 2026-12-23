@@ -198,7 +198,19 @@ reload or a full session restart the saved entries are matched back to the
 restored windows by id first and then by application class/title, so a
 scratchpad window returns to the same stack slot and size/position. Entries
 whose application has not opened yet wait briefly during session restore and
-are then dropped if the window never comes back.
+are then dropped if the window never comes back. This needs the D-Bus saver
+(`UseDBusSaver`) and the current `install.sh`; the store is only written by the
+saver service.
+
+The layout menu (`Folonium: Toggle Settings Menu`) lists the scratchpad slots
+with their window titles, marks the shown one and has a ✕ button that takes a
+window back out of the scratchpad.
+
+Each numbered slot can have a launcher command (`Scratchpad 1 Command` …
+`Scratchpad 4 Command` in the script settings, i.e. `ScratchpadCommand1..4` in
+kwinrc). Pressing that slot's key while the slot is empty runs the command
+through the saver; the first suitable window it opens is parked in that slot
+and shown. Without a command an empty slot does nothing.
 
 ### Fullscreen windows
 

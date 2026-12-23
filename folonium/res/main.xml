@@ -31,6 +31,10 @@
         <entry name="GhostOpacityPercent" type="int"><default>15</default></entry>
         <entry name="ScratchpadWidth" type="int"><default>60</default></entry>
         <entry name="ScratchpadHeight" type="int"><default>60</default></entry>
+        <entry name="ScratchpadCommand1" type="string"><default></default></entry>
+        <entry name="ScratchpadCommand2" type="string"><default></default></entry>
+        <entry name="ScratchpadCommand3" type="string"><default></default></entry>
+        <entry name="ScratchpadCommand4" type="string"><default></default></entry>
 
         <entry name="CustomMirrorLayout" type="bool"><default>false</default></entry>
         <entry name="CustomRotateLayout" type="bool"><default>false</default></entry>

@@ -1856,6 +1856,12 @@ var Config = class {
     // Scratchpad windows are centered at this percentage of the work area.
     this.scratchpadWidth = Math.min(100, Math.max(20, Number(rc("ScratchpadWidth", 60)) || 60));
     this.scratchpadHeight = Math.min(100, Math.max(20, Number(rc("ScratchpadHeight", 60)) || 60));
+    // Optional launcher per numbered scratchpad slot. Toggling an empty slot
+    // runs its command and the first window it opens is parked in that slot.
+    this.scratchpadCommands = [];
+    for (let i = 1; i <= 4; i += 1) {
+      this.scratchpadCommands.push(String(rc("ScratchpadCommand" + i, "") ?? "").trim());
+    }
     this.mouseFollowsFocus = rc("MouseFollowsFocus", false);
     this.mouseFollowsFocusDelay = rc("MouseFollowsFocusDelay", 50);
     this.mouseFollowsFocusIgnoreEffects = rc(
@@ -3227,6 +3233,7 @@ var SettingsHandler = class {
     this.settingsQml.toggleKwinEngine.connect(this.toggleKwinEngine.bind(this));
     this.settingsQml.toggleMonocle.connect(this.toggleMonocle.bind(this));
     this.settingsQml.selectCustomLayoutTab.connect(this.selectCustomLayoutTab.bind(this));
+    this.settingsQml.scratchpadClose.connect((id) => controller().closeScratchpadSlot(id));
   }
   // Live state the dialog shows but must never edit itself.
   show(display, engineType, engineSettings, windowCount, layoutCount, shapeText, layoutIndex, customSelected, customLayoutSets, ratioInfo) {
@@ -3250,6 +3257,15 @@ var SettingsHandler = class {
       ratioInfo ?? { horizontal: "", vertical: "", horizontalCount: 0, verticalCount: 0 },
       engineType === CUSTOM_ENGINE_TYPE && engineSettings?.monocle === true && windowCount > 1
     );
+    this.updateScratchpad();
+  }
+  // Refresh just the scratchpad slot list of an open menu, without rebuilding
+  // the rest of the popup from a display.
+  updateScratchpad() {
+    if (this.settingsQml === null) {
+      return;
+    }
+    this.settingsQml.setScratchpad(controller().scratchpadMenuSlots());
   }
   hide() {
     if (this.settingsQml === null) {
@@ -3418,6 +3434,14 @@ var DBusHandler = class {
     // read-only from QML, and assigning it fails the whole call.
     const call = qml.setScratchpad();
     call.setArguments([json]);
+    call.call();
+  }
+  // The script cannot spawn processes; the saver runs the command for us.
+  runCommand(command) {
+    const qml = this.dbusQml;
+    if (qml === null || typeof qml.runCommand !== "function") return;
+    const call = qml.runCommand();
+    call.setArguments([command]);
     call.call();
   }
   // Ask the saver for the command the overview left behind, if any. The
@@ -4564,6 +4588,9 @@ var Controller = class {
     // the restore grace period expires.
     this.scratchpadPending = [];
     this.scratchpadPendingExpireAt = 0;
+    // A launcher command started for an empty numbered slot: the first
+    // suitable window that opens before it expires is parked in that slot.
+    this.scratchpadLaunchPending = null;
     this.scratchpadOrderSlots = /* @__PURE__ */ new Map();
     this.scratchpadNextSlot = 0;
     // Publishing before the saver has returned the persisted state would wipe
@@ -4740,6 +4767,33 @@ var Controller = class {
       return;
     }
     this.dbusHandler?.setScratchpad(this.scratchpadJson());
+    if (this.settingsHandler?.isVisible()) {
+      this.settingsHandler.updateScratchpad();
+    }
+  }
+  // The numbered slots as the settings menu lists them, in the same order the
+  // numbered shortcut keys walk.
+  scratchpadMenuSlots() {
+    const order = this.scratchpadCycleOrder();
+    return order.map((w, index) => ({
+      slot: index + 1,
+      id: String(w.internalId),
+      title: w.caption,
+      appClass: w.resourceClass,
+      shown: this.scratchpadShown === w,
+      clone: scratchpadClonedWindows.has(w)
+    }));
+  }
+  // The close button in the settings menu: give the window back to its desktop
+  // without switching the desktop under the still-open popup.
+  closeScratchpadSlot(id) {
+    const target = this.workspace.stackingOrder.find(
+      (w) => String(w.internalId) === String(id)
+    );
+    if (target !== void 0) {
+      this.restoreFromScratchpad(target, null, false);
+    }
+    this.refreshSettings();
   }
   // A scratchpad window that is currently shown can be moved or resized by the
   // user. Capture the live rect when the gesture finishes so the next hide or
@@ -5204,7 +5258,16 @@ var Controller = class {
     const order = this.scratchpadCycleOrder();
     const target = order[index];
     if (target === void 0) {
-      console().log("scratchpad slot", index + 1, "is empty");
+      // An empty slot with a configured launcher starts that command and
+      // waits for its window, which is then parked and shown in this slot.
+      const command = config().scratchpadCommands?.[index] ?? "";
+      if (command !== "") {
+        this.scratchpadLaunchPending = { slot: index, expires: Date.now() + 15000 };
+        this.dbusHandler?.runCommand(command);
+        console().log("launching scratchpad slot", index + 1, "command");
+      } else {
+        console().log("scratchpad slot", index + 1, "is empty");
+      }
       return;
     }
     if (this.scratchpadShown === target) {
@@ -5704,6 +5767,27 @@ var Controller = class {
     }
     return displays;
   }
+  // A launcher command was started from an empty numbered slot. The first
+  // suitable window it opens is sent to the scratchpad, moved to that slot and
+  // shown, so the app starts life as the scratchpad window the key asked for.
+  adoptLaunchedScratchpadWindow(window) {
+    const pending = this.scratchpadLaunchPending;
+    this.scratchpadLaunchPending = null;
+    if (pending === null) {
+      return;
+    }
+    this.sendToScratchpad(window);
+    if (!scratchpadWindows.has(window)) {
+      return;
+    }
+    this.scratchpadRemoveFromOrder(window);
+    this.scratchpadAddToOrder(window, pending.slot);
+    Qt.callLater(() => {
+      if (this.windowExists(window) && scratchpadWindows.has(window)) {
+        this.showScratchpadWindow(window);
+      }
+    });
+  }
   schedulePendingScratchpadShow(window, record) {
     if (!record.shown) {
       return;
@@ -5746,6 +5830,10 @@ var Controller = class {
     return count === 1 ? match : null;
   }
   expireScratchpadPending() {
+    if (this.scratchpadLaunchPending !== null && Date.now() >= this.scratchpadLaunchPending.expires) {
+      console().log("scratchpad: launcher for slot", this.scratchpadLaunchPending.slot + 1, "opened no window");
+      this.scratchpadLaunchPending = null;
+    }
     if (this.scratchpadPending.length === 0) {
       this.scratchpadPendingExpireAt = 0;
       return;
@@ -6382,11 +6470,18 @@ var Controller = class {
     const handler = new WindowHandler(window, this.workspace);
     this.windowHandlers.set(window, handler);
     if (pendingRecord !== null) {
+      // The window a launcher was waiting for came back as a known entry.
+      this.scratchpadLaunchPending = null;
       if (pendingRecord.clone && pendingRecord.tiled === false) {
         handler.wantsTiled = false;
       }
       this.schedulePendingScratchpadShow(window, pendingRecord);
       this.publishScratchpad();
+    } else if (this.scratchpadLaunchPending !== null && !scratchpadWindows.has(window) && canBeScratchpadWindow(window)) {
+      // First suitable window after a numbered slot's launcher command:
+      // park it in that slot and show it. Return before any tiling happens.
+      this.adoptLaunchedScratchpadWindow(window);
+      return [];
     }
     // A scratchpad window recovered after a reload is already owned by the
     // scratchpad; do not also add it to a desktop layout. Clones are the
