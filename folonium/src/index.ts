@@ -37,100 +37,19 @@ function isScratchpadOwned(window) {
   }
   return true;
 }
-// How long a persisted scratchpad entry waits for its application window to
-// come back after a session restart. Session restore opens apps over several
-// seconds; after this the stale entry is dropped instead of capturing some
-// unrelated window opened much later.
-var SCRATCHPAD_RESTORE_GRACE_MS = 120000;
-function scratchpadSafeValue(getter, fallback) {
+// The key a scratchpad window's remembered size is stored under. The
+// application class is what makes it "specific application persistent"; a few
+// windows only report a name, so fall back to that.
+function scratchpadAppKey(window) {
   try {
-    const value = getter();
-    return value === null || value === void 0 ? fallback : value;
+    const cls = String(window.resourceClass ?? "").trim().toLowerCase();
+    if (cls !== "") {
+      return cls;
+    }
+    return String(window.resourceName ?? "").trim().toLowerCase();
   } catch (e) {
-    return fallback;
+    return "";
   }
-}
-// A stable-enough description of a window for finding it again after KWin or
-// the session restarted and its internalId changed.
-function scratchpadWindowIdentity(window) {
-  return {
-    class: String(scratchpadSafeValue(() => window.resourceClass, "")),
-    name: String(scratchpadSafeValue(() => window.resourceName, "")),
-    title: String(scratchpadSafeValue(() => window.caption, "")),
-    pid: Number(scratchpadSafeValue(() => window.pid, 0)) || 0
-  };
-}
-function scratchpadNorm(value) {
-  return String(value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
-}
-function scratchpadTitleTokens(title) {
-  const norm = scratchpadNorm(title);
-  if (norm === "") {
-    return [];
-  }
-  const tokens = /* @__PURE__ */ new Set([norm]);
-  for (const part of norm.split(/\s+[-\u2013\u2014|:\u00b7\u2022]\s+|\s*[|:\u00b7\u2022]\s*/)) {
-    const clean = part.trim();
-    if (clean.length >= 3) {
-      tokens.add(clean);
-    }
-  }
-  return Array.from(tokens);
-}
-function scratchpadTitleScore(savedTitle, liveTitle) {
-  const a = scratchpadNorm(savedTitle);
-  const b = scratchpadNorm(liveTitle);
-  if (a === "" || b === "") {
-    return 0;
-  }
-  if (a === b) {
-    return 120;
-  }
-  const aTokens = scratchpadTitleTokens(savedTitle);
-  const bTokens = scratchpadTitleTokens(liveTitle);
-  for (const token of aTokens) {
-    if (token.length >= 4 && bTokens.includes(token)) {
-      return 90;
-    }
-  }
-  if (a.length >= 6 && b.length >= 6 && (a.includes(b) || b.includes(a))) {
-    return 70;
-  }
-  return 0;
-}
-function scratchpadClassScore(saved, live) {
-  const savedClass = scratchpadNorm(saved.class);
-  const savedName = scratchpadNorm(saved.name);
-  const liveClass = scratchpadNorm(live.class);
-  const liveName = scratchpadNorm(live.name);
-  if (savedClass !== "" && (savedClass === liveClass || savedClass === liveName)) {
-    return 50;
-  }
-  if (savedName !== "" && (savedName === liveClass || savedName === liveName)) {
-    return 45;
-  }
-  if (savedClass === "" && savedName === "") {
-    return 10;
-  }
-  return -1;
-}
-function scratchpadIdentityScore(saved, live) {
-  if (scratchpadNorm(saved.class) === "" && scratchpadNorm(saved.name) === "" &&
-    scratchpadNorm(saved.title) === "") {
-    return -1;
-  }
-  const classScore = scratchpadClassScore(saved, live);
-  if (classScore < 0) {
-    return -1;
-  }
-  const titleScore = scratchpadTitleScore(saved.title, live.title);
-  if (titleScore > 0) {
-    return classScore + titleScore;
-  }
-  if (scratchpadNorm(saved.title) === "" || scratchpadNorm(live.title) === "") {
-    return classScore;
-  }
-  return -1;
 }
 function scratchpadRectFromJson(value) {
   if (value === null || typeof value !== "object") {
@@ -1857,10 +1776,15 @@ var Config = class {
     this.scratchpadWidth = Math.min(100, Math.max(20, Number(rc("ScratchpadWidth", 60)) || 60));
     this.scratchpadHeight = Math.min(100, Math.max(20, Number(rc("ScratchpadHeight", 60)) || 60));
     // Optional launcher per numbered scratchpad slot. Toggling an empty slot
-    // runs its command and the first window it opens is parked in that slot.
+    // runs its command and the first window it opens is parked in that slot at
+    // the configured size (0 keeps the normal ScratchpadWidth/Height).
     this.scratchpadCommands = [];
     for (let i = 1; i <= 4; i += 1) {
-      this.scratchpadCommands.push(String(rc("ScratchpadCommand" + i, "") ?? "").trim());
+      this.scratchpadCommands.push({
+        command: String(rc("ScratchpadCommand" + i, "") ?? "").trim(),
+        width: Math.min(100, Math.max(0, Number(rc("ScratchpadCommand" + i + "Width", 0)) || 0)),
+        height: Math.min(100, Math.max(0, Number(rc("ScratchpadCommand" + i + "Height", 0)) || 0))
+      });
     }
     this.mouseFollowsFocus = rc("MouseFollowsFocus", false);
     this.mouseFollowsFocusDelay = rc("MouseFollowsFocusDelay", 50);
@@ -3379,15 +3303,18 @@ var DBusHandler = class {
     dbusQml.takeRequest().finished.connect(this.takeRequestCallback.bind(this));
     dbusQml.getOverviewOpen().finished.connect(this.getOverviewOpenCallback.bind(this));
     dbusQml.getScratchpad().finished.connect(this.getScratchpadCallback.bind(this));
+    dbusQml.getScratchpadSizes().finished.connect(this.getScratchpadSizesCallback.bind(this));
     // Claim the request stream: TakeRequest only answers an instance whose
     // claimed epoch is still the newest, so a reload reliably takes over
     // from whatever was running before it.
     dbusQml.claimScriptEpoch().finished.connect(this.claimScriptEpochCallback.bind(this));
     this.claimScriptEpoch();
-    // Recover the scratchpad list (the saver outlives the script). This runs
-    // here rather than at controller start so a deferred loader still asks
-    // once the saver is reachable.
+    // Recover the scratchpad list (the saver outlives the script) and the
+    // per-application sizes (the saver persists those). This runs here rather
+    // than at controller start so a deferred loader still asks once the saver
+    // is reachable.
     this.getScratchpad();
+    this.getScratchpadSizes();
   }
   claimScriptEpoch() {
     const qml = this.dbusQml;
@@ -3422,7 +3349,11 @@ var DBusHandler = class {
   getScratchpad() {
     const qml = this.dbusQml;
     if (qml === null) return;
-    qml.getScratchpad().call();
+    const call = qml.getScratchpad();
+    // Without a saver the script must still run its scratchpad, so treat a
+    // failed call as an empty restore instead of waiting forever.
+    call.failed.connect(() => controller().scratchpadRestoreFailed());
+    call.call();
   }
   getScratchpadCallback([raw]) {
     controller().restoreScratchpadState(raw ?? "");
@@ -3434,6 +3365,22 @@ var DBusHandler = class {
     // read-only from QML, and assigning it fails the whole call.
     const call = qml.setScratchpad();
     call.setArguments([json]);
+    call.call();
+  }
+  // Per-application overlay sizes, persisted by the saver.
+  getScratchpadSizes() {
+    const qml = this.dbusQml;
+    if (qml === null || typeof qml.getScratchpadSizes !== "function") return;
+    qml.getScratchpadSizes().call();
+  }
+  getScratchpadSizesCallback([raw]) {
+    controller().restoreScratchpadSizes(raw ?? "");
+  }
+  setScratchpadSize(key, width, height) {
+    const qml = this.dbusQml;
+    if (qml === null || typeof qml.setScratchpadSize !== "function") return;
+    const call = qml.setScratchpadSize();
+    call.setArguments([key, Math.round(width), Math.round(height)]);
     call.call();
   }
   // The script cannot spawn processes; the saver runs the command for us.
@@ -4582,19 +4529,17 @@ var Controller = class {
     // up puts it exactly where the user last left it instead of recentring.
     this.scratchpadShownGeometry = /* @__PURE__ */ new Map();
     this.scratchpadSaved = /* @__PURE__ */ new Map();
-    this.scratchpadUrls = /* @__PURE__ */ new Map();
-    // Saved entries whose window has not appeared yet after a restart. They
-    // stay out of the live stack and keep trying to match new windows until
-    // the restore grace period expires.
-    this.scratchpadPending = [];
-    this.scratchpadPendingExpireAt = 0;
+    // Last overlay size per application, restored from the saver and kept
+    // across restarts. The scratchpad stack itself is not persisted: only
+    // this size memory outlives the session.
+    this.scratchpadAppSizes = /* @__PURE__ */ new Map();
     // A launcher command started for an empty numbered slot: the first
     // suitable window that opens before it expires is parked in that slot.
     this.scratchpadLaunchPending = null;
     this.scratchpadOrderSlots = /* @__PURE__ */ new Map();
     this.scratchpadNextSlot = 0;
-    // Publishing before the saver has returned the persisted state would wipe
-    // it with an empty scratchpad, so wait for the restore callback.
+    // Publishing before the saver has returned its state would wipe the
+    // list it kept across a script reload, so wait for the restore callback.
     this.scratchpadReady = false;
     // The desktop a clone was last floated above, so the clone key can jump
     // between that desktop and the desktop the clone tiles on.
@@ -4681,15 +4626,14 @@ var Controller = class {
     const order = [];
     const clones = [];
     // Besides membership, publish enough to rebuild the per-window state after
-    // a script reload or a full session restart: where each member lives,
-    // whether it was tiled, the rect it was last shown at, where it was before
-    // parking, and what application/title (and browser URL when known) it was.
+    // a script reload: where each member lives, whether it was tiled, the rect
+    // it was last shown at and where it was before parking. The list itself is
+    // not written to disk; only per-application sizes survive a restart.
     const homes = {};
     const tiled = {};
     const geoms = {};
     const savedGeoms = {};
     const outputs = {};
-    const identities = {};
     const remember = (w) => {
       const id = String(w.internalId);
       const saved = this.scratchpadSaved.get(w);
@@ -4717,10 +4661,12 @@ var Controller = class {
         const live = w.frameGeometry;
         if (live !== null && live !== void 0 && live.width > 0 && live.height > 0) {
           const liveOutput = w.output;
-          this.scratchpadShownGeometry.set(w, {
-            rect: qt().rect(live.x, live.y, live.width, live.height),
-            output: liveOutput !== null && liveOutput !== void 0 ? liveOutput.name : ""
-          });
+          this.rememberScratchpadGeometry(
+            w,
+            qt().rect(live.x, live.y, live.width, live.height),
+            liveOutput !== null && liveOutput !== void 0 ? liveOutput.name : "",
+            false
+          );
         }
       }
       const shown = this.scratchpadShownGeometry.get(w);
@@ -4728,14 +4674,6 @@ var Controller = class {
         const r = shown.rect;
         geoms[id] = { x: r.x, y: r.y, width: r.width, height: r.height, output: shown.output };
       }
-      const identity = scratchpadWindowIdentity(w);
-      const storedUrl = this.scratchpadUrls.get(w);
-      identity.url = storedUrl !== void 0 && storedUrl !== null &&
-        typeof storedUrl === "object" &&
-        scratchpadNorm(storedUrl.title) === scratchpadNorm(identity.title)
-        ? String(storedUrl.url ?? "")
-        : "";
-      identities[id] = identity;
     };
     for (const w of this.scratchpadOrder) {
       if (!this.windowExists(w)) continue;
@@ -4747,7 +4685,6 @@ var Controller = class {
       clones.push(String(w.internalId));
       remember(w);
     }
-    const pending = this.scratchpadPending.map((record) => Object.assign({}, record));
     return JSON.stringify({
       order,
       shown: this.scratchpadShown !== null ? String(this.scratchpadShown.internalId) : "",
@@ -4757,9 +4694,7 @@ var Controller = class {
       tiled,
       geoms,
       savedGeoms,
-      outputs,
-      identities,
-      pending
+      outputs
     });
   }
   publishScratchpad() {
@@ -4795,6 +4730,23 @@ var Controller = class {
     }
     this.refreshSettings();
   }
+  // Remember an overlay rect for this window and, under the application key,
+  // for every future window of the same application. The app size goes to the
+  // saver, so it survives a restart even though the scratchpad list does not.
+  rememberScratchpadGeometry(window, rect, outputName, publish = true) {
+    if (rect === null || rect === void 0 || rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+    this.scratchpadShownGeometry.set(window, { rect, output: outputName ?? "" });
+    const key = scratchpadAppKey(window);
+    if (key !== "") {
+      this.scratchpadAppSizes.set(key, { width: rect.width, height: rect.height });
+      this.dbusHandler?.setScratchpadSize(key, rect.width, rect.height);
+    }
+    if (publish) {
+      this.publishScratchpad();
+    }
+  }
   // A scratchpad window that is currently shown can be moved or resized by the
   // user. Capture the live rect when the gesture finishes so the next hide or
   // restart remembers exactly where it was left.
@@ -4807,12 +4759,11 @@ var Controller = class {
       return;
     }
     const output = window.output;
-    const name = output !== null && output !== void 0 ? output.name : "";
-    this.scratchpadShownGeometry.set(window, {
-      rect: qt().rect(frame.x, frame.y, frame.width, frame.height),
-      output: name
-    });
-    this.publishScratchpad();
+    this.rememberScratchpadGeometry(
+      window,
+      qt().rect(frame.x, frame.y, frame.width, frame.height),
+      output !== null && output !== void 0 ? output.name : ""
+    );
   }
   scratchpadSlotForNewWindow() {
     const slot = this.scratchpadNextSlot;
@@ -4847,7 +4798,6 @@ var Controller = class {
     this.scratchpadSaved.delete(window);
     this.scratchpadShownGeometry.delete(window);
     this.scratchpadOpenedDesktop.delete(window);
-    this.scratchpadUrls.delete(window);
   }
   // Remember what the window was before it left the layout, so removing it
   // from the scratchpad can put a floating window back where it was.
@@ -5260,10 +5210,14 @@ var Controller = class {
     if (target === void 0) {
       // An empty slot with a configured launcher starts that command and
       // waits for its window, which is then parked and shown in this slot.
-      const command = config().scratchpadCommands?.[index] ?? "";
-      if (command !== "") {
-        this.scratchpadLaunchPending = { slot: index, expires: Date.now() + 15000 };
-        this.dbusHandler?.runCommand(command);
+      const launch = config().scratchpadCommands?.[index];
+      if (launch !== void 0 && launch.command !== "") {
+        this.scratchpadLaunchPending = {
+          slot: index,
+          expires: Date.now() + 15000,
+          size: { width: launch.width, height: launch.height }
+        };
+        this.dbusHandler?.runCommand(launch.command);
         console().log("launching scratchpad slot", index + 1, "command");
       } else {
         console().log("scratchpad slot", index + 1, "is empty");
@@ -5319,9 +5273,24 @@ var Controller = class {
       }
     }
     const desktop = this.workspace.currentDesktop;
+    const area = this.workspace.clientArea(this.kwin.MaximizeArea, screen, desktop);
+    // The last size used by this application wins over the configured default,
+    // so a window launched again (for example by a scratchpad command) comes
+    // back at the size the user left it at, even after a restart.
+    const appKey = window !== void 0 ? scratchpadAppKey(window) : "";
+    const appSize = appKey !== "" ? this.scratchpadAppSizes.get(appKey) : void 0;
+    if (appSize !== void 0 && appSize.width > 0 && appSize.height > 0) {
+      const width = Math.min(Math.round(appSize.width), area.width);
+      const height = Math.min(Math.round(appSize.height), area.height);
+      return qt().rect(
+        Math.round(area.x + (area.width - width) / 2),
+        Math.round(area.y + (area.height - height) / 2),
+        width,
+        height
+      );
+    }
     const widthPercent = Math.min(100, Math.max(20, Number(config().scratchpadWidth) || 60));
     const heightPercent = Math.min(100, Math.max(20, Number(config().scratchpadHeight) || 60));
-    const area = this.workspace.clientArea(this.kwin.MaximizeArea, screen, desktop);
     const width = Math.round(area.width * widthPercent / 100);
     const height = Math.round(area.height * heightPercent / 100);
     const x = Math.round(area.x + (area.width - width) / 2);
@@ -5393,7 +5362,7 @@ var Controller = class {
     } finally {
       this.scratchpadBusy = false;
     }
-    this.scratchpadShownGeometry.set(window, { rect: target, output: screen.name });
+    this.rememberScratchpadGeometry(window, target, screen.name, false);
     this.workspace.activeWindow = window;
     this.scratchpadShown = window;
     this.lastScratchpadShown = window;
@@ -5418,11 +5387,12 @@ var Controller = class {
       // The user may have moved or resized it while it was shown; that is the
       // geometry to remember for the next show.
       const output = window.output;
-      const remembered = {
-        rect: qt().rect(shownNow.x, shownNow.y, shownNow.width, shownNow.height),
-        output: output !== null && output !== void 0 ? output.name : ""
-      };
-      this.scratchpadShownGeometry.set(window, remembered);
+      this.rememberScratchpadGeometry(
+        window,
+        qt().rect(shownNow.x, shownNow.y, shownNow.width, shownNow.height),
+        output !== null && output !== void 0 ? output.name : "",
+        false
+      );
     }
     this.scratchpadBusy = true;
     try {
@@ -5550,10 +5520,12 @@ var Controller = class {
           if (window.onAllDesktops && window.frameGeometry !== null && window.frameGeometry !== void 0) {
             const frame = window.frameGeometry;
             const output = window.output;
-            this.scratchpadShownGeometry.set(window, {
-              rect: qt().rect(frame.x, frame.y, frame.width, frame.height),
-              output: output !== null && output !== void 0 ? output.name : ""
-            });
+            this.rememberScratchpadGeometry(
+              window,
+              qt().rect(frame.x, frame.y, frame.width, frame.height),
+              output !== null && output !== void 0 ? output.name : "",
+              false
+            );
           }
           this.scratchpadShown = null;
           this.scratchpadBusy = true;
@@ -5599,9 +5571,8 @@ var Controller = class {
     this.scratchpadShown = window;
     this.publishScratchpad();
   }
-  // Build one restorable entry out of the published state. The old format only
-  // carried ids and geometry; identities/pending were added for restarts where
-  // KWin gives every window a new internalId.
+  // Build one restorable entry out of the published state. Only ids from this
+  // session are matched: the stack itself is not persisted across restarts.
   scratchpadRecordFromState(state, id, order) {
     const clones = Array.isArray(state.clones) ? state.clones.map(String) : [];
     const homes = state.homes !== null && typeof state.homes === "object" ? state.homes : {};
@@ -5609,8 +5580,6 @@ var Controller = class {
     const geoms = state.geoms !== null && typeof state.geoms === "object" ? state.geoms : {};
     const savedGeoms = state.savedGeoms !== null && typeof state.savedGeoms === "object" ? state.savedGeoms : {};
     const outputNames = state.outputs !== null && typeof state.outputs === "object" ? state.outputs : {};
-    const identities = state.identities !== null && typeof state.identities === "object" ? state.identities : {};
-    const meta = identities[id] !== null && typeof identities[id] === "object" ? identities[id] : {};
     return {
       id: String(id),
       order,
@@ -5621,75 +5590,8 @@ var Controller = class {
       geom: geoms[id] ?? null,
       savedGeom: savedGeoms[id] ?? null,
       shown: String(id) === String(state.shown ?? ""),
-      lastShown: String(id) === String(state.lastShown ?? ""),
-      class: String(meta.class ?? ""),
-      name: String(meta.name ?? ""),
-      title: String(meta.title ?? ""),
-      pid: Number(meta.pid) || 0,
-      url: typeof meta.url === "string" ? meta.url : "",
-      fullScreen: meta.fullScreen === true
+      lastShown: String(id) === String(state.lastShown ?? "")
     };
-  }
-  scratchpadNormalizePendingRecord(record, fallbackOrder) {
-    if (record === null || typeof record !== "object") {
-      return null;
-    }
-    const order = Number(record.order);
-    return {
-      id: String(record.id ?? ""),
-      order: Number.isFinite(order) ? order : fallbackOrder,
-      clone: record.clone === true,
-      tiled: record.tiled !== false,
-      home: record.home !== void 0 && record.home !== null ? String(record.home) : "",
-      output: record.output !== void 0 && record.output !== null ? String(record.output) : "",
-      geom: record.geom !== null && typeof record.geom === "object" ? record.geom : null,
-      savedGeom: record.savedGeom !== null && typeof record.savedGeom === "object" ? record.savedGeom : null,
-      shown: record.shown === true,
-      lastShown: record.lastShown === true,
-      class: String(record.class ?? ""),
-      name: String(record.name ?? ""),
-      title: String(record.title ?? ""),
-      pid: Number(record.pid) || 0,
-      url: typeof record.url === "string" ? record.url : "",
-      fullScreen: record.fullScreen === true
-    };
-  }
-  findBestScratchpadWindow(record, candidates, claimed) {
-    let best = null;
-    let bestScore = -1;
-    for (const window of candidates) {
-      if (claimed.has(window) || scratchpadWindows.has(window)) {
-        continue;
-      }
-      const score = scratchpadIdentityScore(record, scratchpadWindowIdentity(window));
-      if (score > bestScore) {
-        bestScore = score;
-        best = window;
-      }
-    }
-    return bestScore > 0 ? best : null;
-  }
-  // Browser windows can come back after a restart with a slightly different
-  // title (the restored page may be a new tab title). If there is only one
-  // unclaimed window of that application, let it take the saved entry.
-  findUniqueScratchpadClassMatch(record, candidates, claimed) {
-    if (scratchpadNorm(record.class) === "" && scratchpadNorm(record.name) === "") {
-      return null;
-    }
-    let match = null;
-    let count = 0;
-    for (const window of candidates) {
-      if (claimed.has(window) || scratchpadWindows.has(window)) {
-        continue;
-      }
-      const identity = scratchpadWindowIdentity(window);
-      if (scratchpadClassScore(record, identity) >= 45 &&
-        scratchpadNorm(record.title) !== "" && scratchpadNorm(identity.title) !== "") {
-        match = window;
-        count += 1;
-      }
-    }
-    return count === 1 ? match : null;
   }
   scratchpadFindDesktop(id) {
     if (id === void 0 || id === null || String(id) === "") {
@@ -5697,13 +5599,12 @@ var Controller = class {
     }
     return this.workspace.desktops.find((d) => String(d.id) === String(id));
   }
-  // Put a window back into the scratchpad from a saved record. Works both for
-  // windows that survived a script reload and for newly opened windows that
-  // were matched to a persisted entry after a full restart.
-  adoptScratchpadRecord(window, record, fromPending) {
+  // Put a window back into the scratchpad from a record the saver kept across
+  // a script reload.
+  adoptScratchpadRecord(window, record) {
     const clone = record.clone === true;
     let displays = [];
-    if (!clone && !fromPending && !scratchpadWindows.has(window)) {
+    if (!clone && !scratchpadWindows.has(window)) {
       displays = this.evUntileWindow(window);
     }
     const home = this.scratchpadFindDesktop(record.home);
@@ -5719,16 +5620,13 @@ var Controller = class {
       desktops: home !== void 0 ? [home] : window.desktops.slice(),
       output: output ?? window.output ?? null,
       outputName: outputName !== "" ? outputName : output !== void 0 ? output.name : "",
-      fullScreen: record.fullScreen === true
+      fullScreen: false
     });
     if (shownRect !== null) {
       const shownOutput = record.geom !== null && typeof record.geom === "object" && typeof record.geom.output === "string"
         ? record.geom.output
         : outputName;
-      this.scratchpadShownGeometry.set(window, { rect: shownRect, output: shownOutput });
-    }
-    if (typeof record.url === "string" && record.url !== "") {
-      this.scratchpadUrls.set(window, { title: record.title, url: record.url });
+      this.rememberScratchpadGeometry(window, shownRect, shownOutput, false);
     }
     scratchpadWindows.add(window);
     if (clone) {
@@ -5780,6 +5678,26 @@ var Controller = class {
     if (!scratchpadWindows.has(window)) {
       return;
     }
+    if (pending.size !== void 0 && (pending.size.width > 0 || pending.size.height > 0)) {
+      const screen = this.workspace.activeScreen;
+      if (screen !== null && screen !== void 0) {
+        const area = this.workspace.clientArea(this.kwin.MaximizeArea, screen, this.workspace.currentDesktop);
+        // A dimension left at 0 keeps the normal scratchpad default.
+        const widthPercent = pending.size.width > 0 ? pending.size.width : config().scratchpadWidth;
+        const heightPercent = pending.size.height > 0 ? pending.size.height : config().scratchpadHeight;
+        const width = Math.min(Math.round(area.width * widthPercent / 100), area.width);
+        const height = Math.min(Math.round(area.height * heightPercent / 100), area.height);
+        this.scratchpadShownGeometry.set(window, {
+          rect: qt().rect(
+            Math.round(area.x + (area.width - width) / 2),
+            Math.round(area.y + (area.height - height) / 2),
+            width,
+            height
+          ),
+          output: screen.name
+        });
+      }
+    }
     this.scratchpadRemoveFromOrder(window);
     this.scratchpadAddToOrder(window, pending.slot);
     Qt.callLater(() => {
@@ -5788,69 +5706,48 @@ var Controller = class {
       }
     });
   }
-  schedulePendingScratchpadShow(window, record) {
-    if (!record.shown) {
+  expireScratchpadLaunch() {
+    if (this.scratchpadLaunchPending === null || Date.now() < this.scratchpadLaunchPending.expires) {
       return;
     }
-    Qt.callLater(() => {
-      if (!this.windowExists(window) || !scratchpadWindows.has(window)) {
-        return;
-      }
-      if (this.scratchpadShown !== null && this.scratchpadShown !== window) {
-        return;
-      }
-      this.showScratchpadWindow(window);
-    });
-  }
-  matchPendingScratchpadRecord(window) {
-    if (this.scratchpadPending.length === 0) {
-      return null;
-    }
-    const identity = scratchpadWindowIdentity(window);
-    let best = null;
-    let bestScore = -1;
-    for (const record of this.scratchpadPending) {
-      const score = scratchpadIdentityScore(record, identity);
-      if (score > bestScore) {
-        bestScore = score;
-        best = record;
-      }
-    }
-    if (bestScore > 0) {
-      return best;
-    }
-    let match = null;
-    let count = 0;
-    for (const record of this.scratchpadPending) {
-      if (scratchpadClassScore(record, identity) >= 45) {
-        match = record;
-        count += 1;
-      }
-    }
-    return count === 1 ? match : null;
-  }
-  expireScratchpadPending() {
-    if (this.scratchpadLaunchPending !== null && Date.now() >= this.scratchpadLaunchPending.expires) {
-      console().log("scratchpad: launcher for slot", this.scratchpadLaunchPending.slot + 1, "opened no window");
-      this.scratchpadLaunchPending = null;
-    }
-    if (this.scratchpadPending.length === 0) {
-      this.scratchpadPendingExpireAt = 0;
-      return;
-    }
-    if (Date.now() < this.scratchpadPendingExpireAt) {
-      return;
-    }
-    console().log("scratchpad: dropping", this.scratchpadPending.length, "unmatched saved window(s)");
-    this.scratchpadPending = [];
-    this.scratchpadPendingExpireAt = 0;
-    this.publishScratchpad();
+    console().log("scratchpad: launcher for slot", this.scratchpadLaunchPending.slot + 1, "opened no window");
+    this.scratchpadLaunchPending = null;
   }
   // After a script reload the windows survive but this controller's state does
-  // not. After a full restart even internalIds are new, so entries are first
-  // matched by id and then by application class/title (and saved URL metadata
-  // for browser windows). Anything still missing stays pending for a grace
-  // period while session restore opens applications.
+  // not. The saver keeps the in-memory list for exactly this case; only ids
+  // that are still open are adopted. The list itself is not persisted, so a
+  // full restart starts with an empty scratchpad (sizes per application stay).
+  scratchpadRestoreFailed() {
+    if (this.scratchpadReady) {
+      return;
+    }
+    this.scratchpadReady = true;
+    this.publishScratchpad();
+  }
+  // Per-application sizes come back from the saver after a restart. Only
+  // valid positive numbers are kept; the map is otherwise empty.
+  restoreScratchpadSizes(raw) {
+    if (typeof raw !== "string" || raw === "") {
+      return;
+    }
+    let sizes;
+    try {
+      sizes = JSON.parse(raw);
+    } catch (e) {
+      return;
+    }
+    if (sizes === null || typeof sizes !== "object") {
+      return;
+    }
+    for (const key of Object.keys(sizes)) {
+      const entry = sizes[key];
+      const width = Number(entry?.width);
+      const height = Number(entry?.height);
+      if (key !== "" && Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) {
+        this.scratchpadAppSizes.set(key, { width, height });
+      }
+    }
+  }
   restoreScratchpadState(raw) {
     this.scratchpadReady = true;
     let state = null;
@@ -5873,15 +5770,6 @@ var Controller = class {
       seen.add(id);
       records.push(this.scratchpadRecordFromState(state, id, i));
     }
-    if (Array.isArray(state.pending)) {
-      for (let i = 0; i < state.pending.length; i += 1) {
-        const record = this.scratchpadNormalizePendingRecord(state.pending[i], records.length + i);
-        if (record === null) continue;
-        if (record.id !== "" && seen.has(record.id)) continue;
-        if (record.id !== "") seen.add(record.id);
-        records.push(record);
-      }
-    }
     if (records.length === 0) {
       this.publishScratchpad();
       return;
@@ -5890,44 +5778,17 @@ var Controller = class {
     for (const w of this.workspace.stackingOrder) {
       byId.set(String(w.internalId), w);
     }
-    const candidates = this.workspace.stackingOrder.filter((w) => canBeScratchpadWindow(w));
-    const claimed = /* @__PURE__ */ new Set();
     const matched = [];
-    // Same-id matches cover a script reload where the windows stayed alive.
     for (const record of records) {
       const w = byId.get(record.id);
-      if (w !== void 0 && canBeScratchpadWindow(w) && !claimed.has(w) && !scratchpadWindows.has(w)) {
-        claimed.add(w);
+      if (w !== void 0 && canBeScratchpadWindow(w) && !scratchpadWindows.has(w)) {
         matched.push({ w, record });
-      }
-    }
-    // New ids after a restart: match what looks like the same application and
-    // window title, then allow a unique same-application fallback.
-    const still = [];
-    for (const record of records) {
-      if (matched.some((entry) => entry.record === record)) continue;
-      const w = this.findBestScratchpadWindow(record, candidates, claimed);
-      if (w !== null) {
-        claimed.add(w);
-        matched.push({ w, record });
-      } else {
-        still.push(record);
-      }
-    }
-    const unmatched = [];
-    for (const record of still) {
-      const w = this.findUniqueScratchpadClassMatch(record, candidates, claimed);
-      if (w !== null) {
-        claimed.add(w);
-        matched.push({ w, record });
-      } else {
-        unmatched.push(record);
       }
     }
     matched.sort((a, b) => a.record.order - b.record.order);
     const touched = /* @__PURE__ */ new Map();
     for (const { w, record } of matched) {
-      const displays = this.adoptScratchpadRecord(w, record, false);
+      const displays = this.adoptScratchpadRecord(w, record);
       for (const display of displays) {
         touched.set(display.toSymbol(), display);
       }
@@ -5946,18 +5807,10 @@ var Controller = class {
         shownWindow = w;
       }
     }
-    this.scratchpadPending = unmatched;
-    if (unmatched.length > 0) {
-      if (this.scratchpadPendingExpireAt === 0) {
-        this.scratchpadPendingExpireAt = Date.now() + SCRATCHPAD_RESTORE_GRACE_MS;
-      }
-    } else {
-      this.scratchpadPendingExpireAt = 0;
-    }
     if (shownWindow !== null && scratchpadWindows.has(shownWindow)) {
       this.showScratchpadWindow(shownWindow);
     }
-    console().log("restored", matched.length, "scratchpad window(s),", unmatched.length, "waiting");
+    console().log("restored", matched.length, "scratchpad window(s)");
     this.publishScratchpad();
   }
   // The popup's shape buttons share the shortcut implementations, which already
@@ -6049,7 +5902,7 @@ var Controller = class {
     }
     this.dbusHandler?.takeRequest();
     this.dbusHandler?.pollOverviewOpen();
-    this.expireScratchpadPending();
+    this.expireScratchpadLaunch();
   }
   handleRequest(request) {
     if (request.t === "scratchToggle") {
@@ -6453,31 +6306,9 @@ var Controller = class {
   }
   evNewWindow(window, forceTile, tile, direction) {
     console().log("registering window", window.resourceClass);
-    let pendingRecord = null;
-    if (this.scratchpadPending.length > 0 && canBeScratchpadWindow(window)) {
-      pendingRecord = this.matchPendingScratchpadRecord(window);
-      if (pendingRecord !== null) {
-        this.scratchpadPending = this.scratchpadPending.filter((record) => record !== pendingRecord);
-        if (this.scratchpadPending.length === 0) {
-          this.scratchpadPendingExpireAt = 0;
-        }
-        this.adoptScratchpadRecord(window, pendingRecord, true);
-        if (pendingRecord.lastShown) {
-          this.lastScratchpadShown = window;
-        }
-      }
-    }
     const handler = new WindowHandler(window, this.workspace);
     this.windowHandlers.set(window, handler);
-    if (pendingRecord !== null) {
-      // The window a launcher was waiting for came back as a known entry.
-      this.scratchpadLaunchPending = null;
-      if (pendingRecord.clone && pendingRecord.tiled === false) {
-        handler.wantsTiled = false;
-      }
-      this.schedulePendingScratchpadShow(window, pendingRecord);
-      this.publishScratchpad();
-    } else if (this.scratchpadLaunchPending !== null && !scratchpadWindows.has(window) && canBeScratchpadWindow(window)) {
+    if (this.scratchpadLaunchPending !== null && !scratchpadWindows.has(window) && canBeScratchpadWindow(window)) {
       // First suitable window after a numbered slot's launcher command:
       // park it in that slot and show it. Return before any tiling happens.
       this.adoptLaunchedScratchpadWindow(window);

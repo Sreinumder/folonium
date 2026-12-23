@@ -35,6 +35,14 @@
         <entry name="ScratchpadCommand2" type="string"><default></default></entry>
         <entry name="ScratchpadCommand3" type="string"><default></default></entry>
         <entry name="ScratchpadCommand4" type="string"><default></default></entry>
+        <entry name="ScratchpadCommand1Width" type="int"><default>0</default></entry>
+        <entry name="ScratchpadCommand1Height" type="int"><default>0</default></entry>
+        <entry name="ScratchpadCommand2Width" type="int"><default>0</default></entry>
+        <entry name="ScratchpadCommand2Height" type="int"><default>0</default></entry>
+        <entry name="ScratchpadCommand3Width" type="int"><default>0</default></entry>
+        <entry name="ScratchpadCommand3Height" type="int"><default>0</default></entry>
+        <entry name="ScratchpadCommand4Width" type="int"><default>0</default></entry>
+        <entry name="ScratchpadCommand4Height" type="int"><default>0</default></entry>
 
         <entry name="CustomMirrorLayout" type="bool"><default>false</default></entry>
         <entry name="CustomRotateLayout" type="bool"><default>false</default></entry>

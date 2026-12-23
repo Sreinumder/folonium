@@ -26,6 +26,20 @@
          <string>General</string>
         </attribute>
         <layout class="QGridLayout" name="gridLayout_10">
+         <item row="10" column="4">
+          <widget class="QLabel" name="scratchpadWidthHint">
+           <property name="text">
+            <string>Width</string>
+           </property>
+          </widget>
+         </item>
+         <item row="10" column="5">
+          <widget class="QLabel" name="scratchpadHeightHint">
+           <property name="text">
+            <string>Height</string>
+           </property>
+          </widget>
+         </item>
          <item row="10" column="2" colspan="2">
           <spacer name="generalSpacer">
            <property name="orientation">
@@ -256,6 +270,32 @@
            </property>
           </widget>
          </item>
+         <item row="11" column="4">
+          <widget class="QSpinBox" name="kcfg_ScratchpadCommand1Width">
+           <property name="suffix">
+            <string>%</string>
+           </property>
+           <property name="specialValueText">
+            <string>auto</string>
+           </property>
+           <property name="maximum">
+            <number>100</number>
+           </property>
+          </widget>
+         </item>
+         <item row="11" column="5">
+          <widget class="QSpinBox" name="kcfg_ScratchpadCommand1Height">
+           <property name="suffix">
+            <string>%</string>
+           </property>
+           <property name="specialValueText">
+            <string>auto</string>
+           </property>
+           <property name="maximum">
+            <number>100</number>
+           </property>
+          </widget>
+         </item>
          <item row="12" column="2">
           <widget class="QLabel" name="scratchpadCommand2Label">
            <property name="text">
@@ -265,6 +305,32 @@
          </item>
          <item row="12" column="3">
           <widget class="QLineEdit" name="kcfg_ScratchpadCommand2"/>
+         </item>
+         <item row="12" column="4">
+          <widget class="QSpinBox" name="kcfg_ScratchpadCommand2Width">
+           <property name="suffix">
+            <string>%</string>
+           </property>
+           <property name="specialValueText">
+            <string>auto</string>
+           </property>
+           <property name="maximum">
+            <number>100</number>
+           </property>
+          </widget>
+         </item>
+         <item row="12" column="5">
+          <widget class="QSpinBox" name="kcfg_ScratchpadCommand2Height">
+           <property name="suffix">
+            <string>%</string>
+           </property>
+           <property name="specialValueText">
+            <string>auto</string>
+           </property>
+           <property name="maximum">
+            <number>100</number>
+           </property>
+          </widget>
          </item>
          <item row="13" column="2">
           <widget class="QLabel" name="scratchpadCommand3Label">
@@ -276,6 +342,32 @@
          <item row="13" column="3">
           <widget class="QLineEdit" name="kcfg_ScratchpadCommand3"/>
          </item>
+         <item row="13" column="4">
+          <widget class="QSpinBox" name="kcfg_ScratchpadCommand3Width">
+           <property name="suffix">
+            <string>%</string>
+           </property>
+           <property name="specialValueText">
+            <string>auto</string>
+           </property>
+           <property name="maximum">
+            <number>100</number>
+           </property>
+          </widget>
+         </item>
+         <item row="13" column="5">
+          <widget class="QSpinBox" name="kcfg_ScratchpadCommand3Height">
+           <property name="suffix">
+            <string>%</string>
+           </property>
+           <property name="specialValueText">
+            <string>auto</string>
+           </property>
+           <property name="maximum">
+            <number>100</number>
+           </property>
+          </widget>
+         </item>
          <item row="14" column="2">
           <widget class="QLabel" name="scratchpadCommand4Label">
            <property name="text">
@@ -285,6 +377,32 @@
          </item>
          <item row="14" column="3">
           <widget class="QLineEdit" name="kcfg_ScratchpadCommand4"/>
+         </item>
+         <item row="14" column="4">
+          <widget class="QSpinBox" name="kcfg_ScratchpadCommand4Width">
+           <property name="suffix">
+            <string>%</string>
+           </property>
+           <property name="specialValueText">
+            <string>auto</string>
+           </property>
+           <property name="maximum">
+            <number>100</number>
+           </property>
+          </widget>
+         </item>
+         <item row="14" column="5">
+          <widget class="QSpinBox" name="kcfg_ScratchpadCommand4Height">
+           <property name="suffix">
+            <string>%</string>
+           </property>
+           <property name="specialValueText">
+            <string>auto</string>
+           </property>
+           <property name="maximum">
+            <number>100</number>
+           </property>
+          </widget>
          </item>
         </layout>
        </widget>

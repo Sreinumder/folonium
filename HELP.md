@@ -190,17 +190,13 @@ stack slots directly with `Folonium: Toggle Scratchpad Window 1` through
 window last displayed, and `Folonium: Clone Active Window to Scratchpad` keeps
 a tiled copy available to other desktops.
 
-The scratchpad is persisted in `~/.config/folonium/settings.json` together
-with each window's last overlay size and position, its pre-scratchpad floating
-geometry, home desktop and application class/title (and, for browsers, the
-active tab URL when Plasma Browser Integration can report it). After a script
-reload or a full session restart the saved entries are matched back to the
-restored windows by id first and then by application class/title, so a
-scratchpad window returns to the same stack slot and size/position. Entries
-whose application has not opened yet wait briefly during session restore and
-are then dropped if the window never comes back. This needs the D-Bus saver
-(`UseDBusSaver`) and the current `install.sh`; the store is only written by the
-saver service.
+The scratchpad stack itself is not persisted across a restart: after logout it
+comes back empty (a script reload keeps it, because the saver stays alive).
+What is persisted in `~/.config/folonium/settings.json` is the last overlay
+size per application. A window of an application whose size was seen before is
+shown at that size again, even after a restart, centred on the active screen.
+`ScratchpadWidth` / `ScratchpadHeight` are the default percentages for an
+application without a remembered size.
 
 The layout menu (`Folonium: Toggle Settings Menu`) lists the scratchpad slots
 with their window titles, marks the shown one and has a ✕ button that takes a
@@ -208,9 +204,11 @@ window back out of the scratchpad.
 
 Each numbered slot can have a launcher command (`Scratchpad 1 Command` …
 `Scratchpad 4 Command` in the script settings, i.e. `ScratchpadCommand1..4` in
-kwinrc). Pressing that slot's key while the slot is empty runs the command
-through the saver; the first suitable window it opens is parked in that slot
-and shown. Without a command an empty slot does nothing.
+kwinrc) plus an optional width/height in percent (`ScratchpadCommand1Width`,
+`ScratchpadCommand1Height`, …; `0` means use `ScratchpadWidth`/`Height`).
+Pressing that slot's key while the slot is empty runs the command through the
+saver; the first suitable window it opens is parked in that slot and shown at
+that size. Without a command an empty slot does nothing.
 
 ### Fullscreen windows
 

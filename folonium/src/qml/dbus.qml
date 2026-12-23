@@ -105,6 +105,32 @@ Item {
         method: "SetScratchpad";
     }
 
+    // Last overlay size per application. Unlike the scratchpad list, this is
+    // persisted by the saver and survives a restart.
+    function getScratchpadSizes() {
+        return getScratchpadSizesObj;
+    }
+    DBusCall {
+        id: getScratchpadSizesObj;
+
+        service: "xyz.vaughanm.folonium";
+        path: "/saver";
+        dbusInterface: "xyz.vaughanm.folonium";
+        method: "GetScratchpadSizes";
+    }
+
+    function setScratchpadSize() {
+        return setScratchpadSizeObj;
+    }
+    DBusCall {
+        id: setScratchpadSizeObj;
+
+        service: "xyz.vaughanm.folonium";
+        path: "/saver";
+        dbusInterface: "xyz.vaughanm.folonium";
+        method: "SetScratchpadSize";
+    }
+
     // The script cannot spawn processes; the saver runs a configured
     // scratchpad launcher command for it.
     function runCommand() {
