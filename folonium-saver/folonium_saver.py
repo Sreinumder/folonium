@@ -649,9 +649,6 @@ class Saver:
         if member == "SetRequest":
             self.set_request(args[0])
             return ("", ())
-        if member == "RunCommand":
-            self.run_command(args[0])
-            return ("", ())
         if member == "TakeRequest":
             # Only the instance that claimed the stream gets to take requests;
             # instances left over from a reload call with an older start time
@@ -865,33 +862,6 @@ class Saver:
             self.scratchpad_sizes[key] = {"width": width, "height": height}
         self.store.set_scratchpad_sizes(self.scratchpad_sizes)
 
-    def run_command(self, command):
-        """Run a scratchpad launcher command detached from the saver.
-
-        The KWin script cannot spawn processes itself, so it asks us. The
-        command comes from the script's own KConfig entry; it is started in
-        its own session with no inherited stdio so a crash or long-running app
-        never blocks or outlives the D-Bus call.
-        """
-        if not isinstance(command, str) or not command.strip():
-            log("RunCommand got an empty command, ignoring")
-            return
-        if len(command) > 4096:
-            log("RunCommand got an oversized command, ignoring")
-            return
-        try:
-            subprocess.Popen(
-                ["/bin/sh", "-c", command],
-                start_new_session=True,
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except OSError as exc:
-            log(f"RunCommand could not start the command: {exc}")
-            return
-        log(f"launched scratchpad command: {command}")
-
     def set_global_setting(self, key, value):
         kind = GLOBAL_KEYS.get(key)
         if kind is None:
@@ -1021,9 +991,6 @@ INTROSPECTION_XML = (
     "    </method>\n"
     '    <method name="SetRequest">\n'
     '      <arg name="request_json" type="s" direction="in"/>\n'
-    "    </method>\n"
-    '    <method name="RunCommand">\n'
-    '      <arg name="command" type="s" direction="in"/>\n'
     "    </method>\n"
     '    <method name="TakeRequest">\n'
     '      <arg name="script_epoch" type="x" direction="in"/>\n'

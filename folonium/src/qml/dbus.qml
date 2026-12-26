@@ -79,20 +79,8 @@ Item {
         method: "TakeRequest";
     }
 
-    // Scratchpad membership and the currently shown window. Volatile, but it
-    // survives a script reload so parked windows can be recovered.
-    function getScratchpad() {
-        return getScratchpadObj;
-    }
-    DBusCall {
-        id: getScratchpadObj;
-
-        service: "xyz.vaughanm.folonium";
-        path: "/saver";
-        dbusInterface: "xyz.vaughanm.folonium";
-        method: "GetScratchpad";
-    }
-
+    // Scratchpad membership and the currently shown window, published for the
+    // overview effects. Kept in saver memory only and never restored.
     function setScratchpad() {
         return setScratchpadObj;
     }
@@ -129,20 +117,6 @@ Item {
         path: "/saver";
         dbusInterface: "xyz.vaughanm.folonium";
         method: "SetScratchpadSize";
-    }
-
-    // The script cannot spawn processes; the saver runs a configured
-    // scratchpad launcher command for it.
-    function runCommand() {
-        return runCommandObj;
-    }
-    DBusCall {
-        id: runCommandObj;
-
-        service: "xyz.vaughanm.folonium";
-        path: "/saver";
-        dbusInterface: "xyz.vaughanm.folonium";
-        method: "RunCommand";
     }
 
     // Registers this script instance as the newest one. TakeRequest only

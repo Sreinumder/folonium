@@ -305,6 +305,17 @@ Item {
         sequence: "";
     }
 
+    function toggleScratchpadAll() {
+        return toggleScratchpadAllObj;
+    }
+    ShortcutHandler {
+        id: toggleScratchpadAllObj;
+
+        name: "FoloniumToggleScratchpadAll";
+        text: "Folonium: Toggle All Scratchpad Windows";
+        sequence: "";
+    }
+
     function toggleScratchpadWindow() {
         return toggleScratchpadWindowObj;
     }

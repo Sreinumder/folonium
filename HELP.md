@@ -187,28 +187,22 @@ Park as many windows as you like with `Folonium: Send or Unsend Active Window
 to Scratchpad`; cycle them with `Folonium: Cycle Scratchpad Windows`, or toggle
 stack slots directly with `Folonium: Toggle Scratchpad Window 1` through
 `Toggle Scratchpad Window 4`. `Folonium: Toggle Scratchpad` shows or hides the
-window last displayed, and `Folonium: Clone Active Window to Scratchpad` keeps
-a tiled copy available to other desktops.
+window last displayed, `Folonium: Toggle All Scratchpad Windows` brings every
+scratchpad window up together in a grid and hides them all again, and
+`Folonium: Clone Active Window to Scratchpad` keeps a tiled copy available to
+other desktops.
 
-The scratchpad stack itself is not persisted across a restart: after logout it
-comes back empty (a script reload keeps it, because the saver stays alive).
-What is persisted in `~/.config/folonium/settings.json` is the last overlay
-size per application. A window of an application whose size was seen before is
-shown at that size again, even after a restart, centred on the active screen.
-`ScratchpadWidth` / `ScratchpadHeight` are the default percentages for an
-application without a remembered size.
+The scratchpad stack starts empty whenever the script loads; it is not
+persisted. What is persisted in `~/.config/folonium/settings.json` is only the
+last overlay size per application class name (`scratchpadSizes`). A window of
+an application whose size was seen before is shown at that size again, even
+after a restart, centred on the active screen. `ScratchpadWidth` /
+`ScratchpadHeight` are the default percentages for an application class
+without a remembered size.
 
 The layout menu (`Folonium: Toggle Settings Menu`) lists the scratchpad slots
 with their window titles, marks the shown one and has a ✕ button that takes a
 window back out of the scratchpad.
-
-Each numbered slot can have a launcher command (`Scratchpad 1 Command` …
-`Scratchpad 4 Command` in the script settings, i.e. `ScratchpadCommand1..4` in
-kwinrc) plus an optional width/height in percent (`ScratchpadCommand1Width`,
-`ScratchpadCommand1Height`, …; `0` means use `ScratchpadWidth`/`Height`).
-Pressing that slot's key while the slot is empty runs the command through the
-saver; the first suitable window it opens is parked in that slot and shown at
-that size. Without a command an empty slot does nothing.
 
 ### Fullscreen windows
 
