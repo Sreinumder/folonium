@@ -46,6 +46,16 @@ function scratchpadAppKey(window) {
     return "";
   }
 }
+// Sizes are remembered per application class and output, so clamping or
+// resizing a window on a smaller screen does not shrink it on the other one.
+function scratchpadScreenSizeKey(window, screenName) {
+  const appKey = scratchpadAppKey(window);
+  if (appKey === "") {
+    return "";
+  }
+  const screen = String(screenName ?? "").trim();
+  return screen === "" ? appKey : appKey + "@" + screen;
+}
 function rotateDirection(d) {
   let ret = 0 /* None */;
   if (!(d & 4 /* Vertical */)) ret |= 4 /* Vertical */;
@@ -4619,13 +4629,13 @@ var Controller = class {
     }
     this.refreshSettings();
   }
-  // Remember only the overlay size, keyed by application class name. The
-  // saver persists this map so it survives a restart.
-  rememberScratchpadSize(window, rect) {
+  // Remember only the overlay size, keyed by application class name and
+  // output. The saver persists this map so it survives a restart.
+  rememberScratchpadSize(window, rect, screenName) {
     if (rect === null || rect === void 0 || rect.width <= 0 || rect.height <= 0) {
       return;
     }
-    const key = scratchpadAppKey(window);
+    const key = scratchpadScreenSizeKey(window, screenName);
     if (key !== "") {
       this.scratchpadAppSizes.set(key, { width: rect.width, height: rect.height });
       this.dbusHandler?.setScratchpadSize(key, rect.width, rect.height);
@@ -4637,7 +4647,12 @@ var Controller = class {
     if (this.scratchpadShown !== window || this.scratchpadBusy || this.scratchpadAllShown) {
       return;
     }
-    this.rememberScratchpadSize(window, window.frameGeometry);
+    const output = window.output;
+    this.rememberScratchpadSize(
+      window,
+      window.frameGeometry,
+      output !== null && output !== void 0 ? output.name : ""
+    );
   }
   scratchpadAddToOrder(window) {
     if (!this.scratchpadOrder.includes(window)) {
@@ -5233,13 +5248,21 @@ var Controller = class {
     this.publishScratchpad();
   }
   // Where the shown window should sit: the size remembered for its application
-  // class name, centred on the active screen, or the configured percentage
-  // default when the class has no remembered size yet.
+  // class on this screen, centred on the active screen, or the configured
+  // percentage default when this screen has no remembered size yet.
   scratchpadTargetGeometry(screen, window) {
     const desktop = this.workspace.currentDesktop;
     const area = this.workspace.clientArea(this.kwin.MaximizeArea, screen, desktop);
-    const appKey = window !== void 0 ? scratchpadAppKey(window) : "";
-    const appSize = appKey !== "" ? this.scratchpadAppSizes.get(appKey) : void 0;
+    const screenName = screen !== null && screen !== void 0 ? screen.name : "";
+    const sizeKey = window !== void 0 ? scratchpadScreenSizeKey(window, screenName) : "";
+    let appSize = sizeKey !== "" ? this.scratchpadAppSizes.get(sizeKey) : void 0;
+    if (appSize === void 0 && window !== void 0) {
+      // Sizes saved by older builds were keyed by class only.
+      const legacyKey = scratchpadAppKey(window);
+      if (legacyKey !== "") {
+        appSize = this.scratchpadAppSizes.get(legacyKey);
+      }
+    }
     if (appSize !== void 0 && appSize.width > 0 && appSize.height > 0) {
       const width = Math.min(Math.round(appSize.width), area.width);
       const height = Math.min(Math.round(appSize.height), area.height);
@@ -5326,7 +5349,7 @@ var Controller = class {
     } finally {
       this.scratchpadBusy = false;
     }
-    this.rememberScratchpadSize(window, target);
+    this.rememberScratchpadSize(window, target, screen.name);
     this.workspace.activeWindow = window;
     this.scratchpadShown = window;
     this.lastScratchpadShown = window;
@@ -5349,8 +5372,13 @@ var Controller = class {
     if (shownNow !== null && shownNow !== void 0 && shownNow.width > 0 && shownNow.height > 0
       && (!cloned || window.onAllDesktops)) {
       // The user may have moved or resized it while it was shown; remember
-      // its size for this application class.
-      this.rememberScratchpadSize(window, shownNow);
+      // its size for this application class on this screen.
+      const output = window.output;
+      this.rememberScratchpadSize(
+        window,
+        shownNow,
+        output !== null && output !== void 0 ? output.name : ""
+      );
     }
     this.scratchpadBusy = true;
     try {
@@ -5480,7 +5508,12 @@ var Controller = class {
           // the window home, still minimized, instead of leaving it parked on
           // every desktop.
           if (window.onAllDesktops && window.frameGeometry !== null && window.frameGeometry !== void 0) {
-            this.rememberScratchpadSize(window, window.frameGeometry);
+            const output = window.output;
+            this.rememberScratchpadSize(
+              window,
+              window.frameGeometry,
+              output !== null && output !== void 0 ? output.name : ""
+            );
           }
           this.scratchpadShown = null;
           this.scratchpadBusy = true;

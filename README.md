@@ -107,11 +107,12 @@ Uninstalling:
     level, while selecting one restores it. In the tiling layout a minimized
     window leaves the tile grid, so the remaining windows expand.
   - The scratchpad starts empty on each script load, but remembers the last
-    overlay size per application class name, so a parked app comes back at the
-    size it was left at. Shortcuts include numbered toggles for scratchpad
-    slots 1–4, cycle/toggle, and a toggle that brings all scratchpad windows
-    up together as a grid. The settings menu lists the slots and can close
-    each one.
+    overlay size per application class name and screen/output, so a parked app
+    returns to its remembered size on each screen and resizing it on a smaller
+    screen does not shrink it on the larger one. Shortcuts include numbered
+    toggles for scratchpad slots 1–4, cycle/toggle, and a toggle that brings
+    all scratchpad windows up together as a grid. The settings menu lists the
+    slots and can close each one.
   - Small windows get extra selection gravity, so they are easier to acquire
     and resist being handed over to a larger neighbour.
   - Windows that are on every desktop (PiP windows included) sit in a

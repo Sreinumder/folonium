@@ -849,7 +849,7 @@ class Saver:
 
     def set_scratchpad_size(self, key, width, height):
         """Remember the last overlay size for one application."""
-        if not isinstance(key, str) or key == "" or len(key) > 256:
+        if not isinstance(key, str) or key == "" or len(key) > 512:
             return
         try:
             width = int(width)

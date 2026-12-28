@@ -194,11 +194,13 @@ other desktops.
 
 The scratchpad stack starts empty whenever the script loads; it is not
 persisted. What is persisted in `~/.config/folonium/settings.json` is only the
-last overlay size per application class name (`scratchpadSizes`). A window of
-an application whose size was seen before is shown at that size again, even
-after a restart, centred on the active screen. `ScratchpadWidth` /
+last overlay size per application class name and screen/output
+(`scratchpadSizes`). A window of an application whose size was seen before on
+that screen is shown at that size again, centred on the active screen, even
+after a restart. Showing or resizing it on a smaller screen does not overwrite
+the remembered size for the larger screen. `ScratchpadWidth` /
 `ScratchpadHeight` are the default percentages for an application class
-without a remembered size.
+without a remembered size on the current screen.
 
 The layout menu (`Folonium: Toggle Settings Menu`) lists the scratchpad slots
 with their window titles, marks the shown one and has a ✕ button that takes a
